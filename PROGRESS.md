@@ -9,6 +9,18 @@ The Rust workspace, the `x` runner, the CI workflow and the boot test are in pla
 
 Proven by: `./x fmt --check`, `./x clippy`, `./x test` in CI on every push.
 
+## 2026-12-20 — M2f, the ELF loader
+
+The kernel loads a real 64-bit ELF executable off the disk, copies its segments to the addresses it
+was linked at, and jumps to its entry point in ring 3. The program in `user/hello.rs` is built for
+Linux with the Linux system-call ABI and no libc; the same file runs on Linux and on ZangOS.
+
+- The boot test types `e`; the kernel loads `/hello` from the filesystem and enters ring 3 at its
+  entry point. The program's line comes out through the `write` system call.
+
+Proven by: `./x test` (requires `ELF: loaded /hello`, `hello from a Linux binary` and
+`SYSCALL: exit(0) from ring 3`).
+
 ## 2026-12-20 — M2e, ring 3
 
 Our own GDT with a task state segment, a user-accessible region at 4 MiB, and a program running in

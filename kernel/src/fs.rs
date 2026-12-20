@@ -11,7 +11,7 @@ const MAGIC: &[u8; 4] = b"ZFS1";
 const NAME_SIZE: usize = 16;
 const ENTRY_SIZE: usize = 24;
 pub const MAX_FILES: usize = 20;
-const MAX_CONTENTS: usize = 1024;
+const MAX_CONTENTS: usize = 8192;
 
 #[derive(Clone, Copy)]
 pub struct File {
@@ -79,6 +79,18 @@ pub fn mount() -> Result<usize, &'static str> {
     Ok(count)
 }
 
+/// Finds a file by name.
+pub fn find(name: &str) -> Option<usize> {
+    for index in 0..unsafe { COUNT } {
+        if let Some(file) = get(index) {
+            if file.name() == name {
+                return Some(index);
+            }
+        }
+    }
+    None
+}
+
 pub fn get(index: usize) -> Option<&'static File> {
     unsafe {
         if index >= COUNT {
@@ -86,6 +98,28 @@ pub fn get(index: usize) -> Option<&'static File> {
         }
         Some(&*core::ptr::addr_of!(FILES[index]))
     }
+}
+
+/// Reads a file into a fixed buffer, for the program loader.
+pub fn read_all(file: &File) -> Result<&'static [u8], &'static str> {
+    static mut IMAGE: [u8; MAX_CONTENTS] = [0; MAX_CONTENTS];
+    let size = file.size as usize;
+    if size > MAX_CONTENTS {
+        return Err("the file is larger than this kernel can hold");
+    }
+    let sectors = size.div_ceil(disk::SECTOR_SIZE);
+    let mut written = 0;
+    for index in 0..sectors {
+        let sector = disk::read_sector(file.lba + index as u32)?;
+        let take = (size - written).min(disk::SECTOR_SIZE);
+        unsafe {
+            let buffer = core::ptr::addr_of_mut!(IMAGE) as *mut u8;
+            core::ptr::copy_nonoverlapping(sector.as_ptr(), buffer.add(written), take);
+        }
+        written += take;
+    }
+    let buffer = unsafe { &*core::ptr::addr_of!(IMAGE) };
+    Ok(&buffer[..size])
 }
 
 /// Reads a file's contents into a fixed buffer.

@@ -12,6 +12,7 @@ use core::arch::{asm, global_asm};
 use core::panic::PanicInfo;
 
 mod disk;
+mod elf;
 mod fs;
 mod gdt;
 mod interrupts;
@@ -78,6 +79,11 @@ pub extern "C" fn kmain() -> ! {
                         file.size,
                         text.trim_end()
                     )),
+                    Err("the file is not text") => print_line(&format_args!(
+                        "FS: {} {} bytes, a program",
+                        file.name(),
+                        file.size
+                    )),
                     Err(reason) => print_line(&format_args!(
                         "FS: {} is unreadable: {}",
                         file.name(),
@@ -93,6 +99,7 @@ pub extern "C" fn kmain() -> ! {
     }
     let stack_top = core::ptr::addr_of!(__stack_top) as u64;
     gdt::init(stack_top);
+    usermode::init_syscall();
     print_line(&format_args!("GDT: own table loaded, TSS in place"));
     serial::write_str("ZANGOS-READY\n");
 
@@ -112,6 +119,21 @@ pub extern "C" fn kmain() -> ! {
             if name.is(b'f') {
                 // Deliberate fault, so the fault path is proven, not assumed.
                 unsafe { asm!("int3", options(nomem, nostack)) };
+            }
+            if name.is(b'e') {
+                match fs::find("hello")
+                    .ok_or("no program called hello on the disk")
+                    .and_then(elf::load)
+                {
+                    Ok(entry) => {
+                        print_line(&format_args!(
+                            "ELF: loaded /hello, entry 0x{:x}, entering ring 3",
+                            entry
+                        ));
+                        usermode::enter_at(entry);
+                    }
+                    Err(reason) => print_line(&format_args!("ELF: {}", reason)),
+                }
             }
             if name.is(b'u') {
                 print_line(&format_args!("USER: entering ring 3"));

@@ -21,8 +21,9 @@ BOOT_LINES = [
     "IDT: loaded, 48 vectors (32 exceptions, 16 interrupts)",
     "timer: 100 Hz, keyboard on interrupt",
     "DISK: sector 0 read, signature 55aa at 510",
-    "FS: 2 files on the disk",
+    "FS: 3 files on the disk",
     "FS: hello.txt 18 bytes: hello from ZangOS",
+    "FS: hello 5336 bytes, a program",
     "GDT: own table loaded, TSS in place",
 ]
 
@@ -33,6 +34,15 @@ SESSIONS = [
         "keys": [("z", "KEY: z"), ("u", "USER: entering ring 3")],
         "expect": [
             "hello from ring 3",
+            "SYSCALL: exit(0) from ring 3",
+        ],
+    },
+    {
+        "name": "elf",
+        "wait": ["TICKS: 200"],
+        "keys": [("e", "ELF: loaded /hello")],
+        "expect": [
+            "hello from a Linux binary",
             "SYSCALL: exit(0) from ring 3",
         ],
     },

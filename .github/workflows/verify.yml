@@ -52,3 +52,13 @@ jobs:
           name: boot-artifacts
           path: artifacts/
           if-no-files-found: warn
+
+      # The image itself, so it can be booted on a real machine.
+      - name: Keep the bootable disk image
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: zangos-boot-image
+          path: zangos.img
+          retention-days: 90
+          if-no-files-found: error
