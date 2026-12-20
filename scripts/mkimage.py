@@ -19,6 +19,8 @@ PT_LOAD = 1
 # to read it off the disk with its own driver.
 FS_LBA = 201
 FS_MAGIC = b"ZFS1"
+NAME = 16
+ENTRY = 28  # name, first sector, size, parent directory
 FILES = [
     ("hello.txt", b"hello from ZangOS\n"),
     ("motd.txt", b"ZangOS 0.1 - read from the disk, not baked into the kernel\n"),
@@ -38,13 +40,15 @@ def add_filesystem(image: bytearray) -> None:
     directory[4:8] = len(FILES).to_bytes(4, "little")
     data_lba = FS_LBA + 1
     for index, (name, contents) in enumerate(FILES):
-        base = 8 + index * 24
+        base = 8 + index * ENTRY
         encoded = name.encode()
-        if len(encoded) >= 16:
-            raise SystemExit(f"{name}: the name does not fit in 16 bytes")
+        if len(encoded) >= NAME:
+            raise SystemExit(f"{name}: the name does not fit in {NAME} bytes")
         directory[base : base + len(encoded)] = encoded
-        directory[base + 16 : base + 20] = data_lba.to_bytes(4, "little")
-        directory[base + 20 : base + 24] = len(contents).to_bytes(4, "little")
+        directory[base + NAME : base + NAME + 4] = data_lba.to_bytes(4, "little")
+        directory[base + NAME + 4 : base + NAME + 8] = len(contents).to_bytes(4, "little")
+        # 0 means the root directory; a directory entry has its own index here.
+        directory[base + NAME + 8 : base + NAME + 12] = (0).to_bytes(4, "little")
         data_lba += max(1, -(-len(contents) // SECTOR))
 
     image.extend(directory)

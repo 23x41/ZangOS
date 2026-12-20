@@ -10,7 +10,7 @@ use crate::disk;
 const SUPERBLOCK_LBA: u32 = 201;
 const MAGIC: &[u8; 4] = b"ZFS1";
 const NAME_SIZE: usize = 16;
-const ENTRY_SIZE: usize = 24;
+const ENTRY_SIZE: usize = 28;
 pub const MAX_FILES: usize = 20;
 const MAX_CONTENTS: usize = 16384;
 
@@ -20,6 +20,8 @@ pub struct File {
     name_len: usize,
     pub lba: u32,
     pub size: u32,
+    /// The directory this entry lives in; 0 is the root.
+    pub parent: u32,
 }
 
 impl File {
@@ -28,6 +30,7 @@ impl File {
         name_len: 0,
         lba: 0,
         size: 0,
+        parent: 0,
     };
 
     pub fn name(&self) -> &str {
@@ -61,16 +64,22 @@ pub fn mount() -> Result<usize, &'static str> {
                 .position(|byte| *byte == 0)
                 .unwrap_or(NAME_SIZE);
             file.lba = u32::from_le_bytes([
-                superblock[base + 16],
-                superblock[base + 17],
-                superblock[base + 18],
-                superblock[base + 19],
+                superblock[base + NAME_SIZE],
+                superblock[base + NAME_SIZE + 1],
+                superblock[base + NAME_SIZE + 2],
+                superblock[base + NAME_SIZE + 3],
             ]);
             file.size = u32::from_le_bytes([
-                superblock[base + 20],
-                superblock[base + 21],
-                superblock[base + 22],
-                superblock[base + 23],
+                superblock[base + NAME_SIZE + 4],
+                superblock[base + NAME_SIZE + 5],
+                superblock[base + NAME_SIZE + 6],
+                superblock[base + NAME_SIZE + 7],
+            ]);
+            file.parent = u32::from_le_bytes([
+                superblock[base + NAME_SIZE + 8],
+                superblock[base + NAME_SIZE + 9],
+                superblock[base + NAME_SIZE + 10],
+                superblock[base + NAME_SIZE + 11],
             ]);
             let files = core::ptr::addr_of_mut!(FILES) as *mut File;
             files.add(index).write(file);
@@ -163,7 +172,8 @@ fn save_directory() -> Result<(), &'static str> {
     for index in 0..unsafe { COUNT } {
         let Some(file) = get(index) else { continue };
         let base = 8 + index * ENTRY_SIZE;
-        superblock[base + 20..base + 24].copy_from_slice(&file.size.to_le_bytes());
+        superblock[base + NAME_SIZE + 4..base + NAME_SIZE + 8]
+            .copy_from_slice(&file.size.to_le_bytes());
     }
     disk::write_sector(SUPERBLOCK_LBA, &superblock)
 }
