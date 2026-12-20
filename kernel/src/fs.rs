@@ -1,8 +1,9 @@
-//! A read-only filesystem on the disk.
+//! A small filesystem on the disk.
 //!
 //! The layout is deliberately small: one sector holding a superblock (magic
 //! `ZFS1`, a file count, then one 24-byte entry per file) and the file data in
-//! the sectors after it. The image builder writes it; the kernel reads it.
+//! the sectors after it. The image builder writes it; the kernel reads it and
+//! can write a file's sectors back.
 
 use crate::disk;
 
@@ -120,6 +121,51 @@ pub fn read_all(file: &File) -> Result<&'static [u8], &'static str> {
     }
     let buffer = unsafe { &*core::ptr::addr_of!(IMAGE) };
     Ok(&buffer[..size])
+}
+
+/// Writes bytes into a file at `offset`, inside the sectors the file already
+/// owns, and records the new size in the directory so it survives a reboot.
+pub fn write(index: usize, offset: usize, bytes: &[u8]) -> Result<usize, &'static str> {
+    let file = get(index).ok_or("no such file")?;
+    let sectors = (file.size as usize)
+        .max(disk::SECTOR_SIZE)
+        .div_ceil(disk::SECTOR_SIZE);
+    let capacity = sectors * disk::SECTOR_SIZE;
+    if offset >= capacity {
+        return Err("the file is full");
+    }
+    let take = bytes.len().min(capacity - offset);
+    let mut written = 0;
+    while written < take {
+        let at = offset + written;
+        let sector_index = at / disk::SECTOR_SIZE;
+        let inside = at % disk::SECTOR_SIZE;
+        let mut sector = disk::read_sector(file.lba + sector_index as u32)?;
+        let room = (disk::SECTOR_SIZE - inside).min(take - written);
+        sector[inside..inside + room].copy_from_slice(&bytes[written..written + room]);
+        disk::write_sector(file.lba + sector_index as u32, &sector)?;
+        written += room;
+    }
+    let end = offset + written;
+    if end > file.size as usize {
+        unsafe {
+            let files = core::ptr::addr_of_mut!(FILES) as *mut File;
+            (*files.add(index)).size = end as u32;
+        }
+        save_directory()?;
+    }
+    Ok(written)
+}
+
+/// Writes the directory sector back, so a changed size survives a reboot.
+fn save_directory() -> Result<(), &'static str> {
+    let mut superblock = disk::read_sector(SUPERBLOCK_LBA)?;
+    for index in 0..unsafe { COUNT } {
+        let Some(file) = get(index) else { continue };
+        let base = 8 + index * ENTRY_SIZE;
+        superblock[base + 20..base + 24].copy_from_slice(&file.size.to_le_bytes());
+    }
+    disk::write_sector(SUPERBLOCK_LBA, &superblock)
 }
 
 /// Reads a file's contents into a fixed buffer.

@@ -22,6 +22,7 @@ FS_MAGIC = b"ZFS1"
 FILES = [
     ("hello.txt", b"hello from ZangOS\n"),
     ("motd.txt", b"ZangOS 0.1 - read from the disk, not baked into the kernel\n"),
+    ("scratch.txt", b""),
 ]
 
 

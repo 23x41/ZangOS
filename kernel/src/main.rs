@@ -142,6 +142,9 @@ pub extern "C" fn kmain() -> ! {
             if name.is(b's') {
                 run_program("sched");
             }
+            if name.is(b'w') {
+                run_program("writer");
+            }
         }
 
         let ticks = timer::ticks();

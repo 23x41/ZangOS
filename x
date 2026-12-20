@@ -11,6 +11,7 @@ PROBE_BIN="target/probe-linux"
 CHAIN_BIN="target/chain-linux"
 FORKER_BIN="target/forker-linux"
 SCHED_BIN="target/sched-linux"
+WRITER_BIN="target/writer-linux"
 
 build() {
     cargo build --release --target x86_64-unknown-none
@@ -19,7 +20,7 @@ build() {
 # The program that runs on both systems: built for Linux, with the Linux
 # system-call ABI and no libc.
 build_user() {
-    for program in hello probe chain forker sched; do
+    for program in hello probe chain forker sched writer; do
         rustc --edition 2021 --target x86_64-unknown-linux-gnu -O -C panic=abort \
             -C link-arg=-nostartfiles -C link-arg=-nostdlib -C link-arg=-static \
             -C link-arg=-Ttext=0x400000 -o "target/$program-linux" "user/$program.rs"
@@ -29,7 +30,7 @@ build_user() {
 image() {
     build
     build_user
-    python3 scripts/mkimage.py "$KERNEL" "$IMAGE" "$USER_BIN" "$PROBE_BIN" "$CHAIN_BIN" "$FORKER_BIN" "$SCHED_BIN"
+    python3 scripts/mkimage.py "$KERNEL" "$IMAGE" "$USER_BIN" "$PROBE_BIN" "$CHAIN_BIN" "$FORKER_BIN" "$SCHED_BIN" "$WRITER_BIN"
 }
 
 case "${1:-build}" in
