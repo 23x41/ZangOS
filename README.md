@@ -56,6 +56,35 @@ screenshot of the screen are left in `artifacts/`.
 
 Needs `rustup` (the toolchain is pinned in `rust-toolchain.toml`) and `qemu-system-x86_64`.
 
+## Run it on your own machine
+
+Every green run of the verify workflow leaves the bootable disk image as a download. Open the
+newest run under the Actions tab, scroll to the bottom of the run page, and download
+`zangos-boot-image` from the Artifacts box. The zip holds one file, `zangos.img`, a raw disk image
+that boots on a BIOS, so any virtual machine can start it.
+
+VirtualBox: New, type "Other", version "Other/Unknown (64-bit)", then choose "Do not add a virtual
+hard disk". Open Settings, Storage, add a hard disk under the IDE controller and pick
+`zangos.img`. Start the machine.
+
+VMware: create a custom virtual machine, choose "I will install the operating system later", then
+edit the settings and add the image as an IDE hard disk.
+
+QEMU: `qemu-system-x86_64 -drive format=raw,file=zangos.img`
+
+What should come up, line by line: `ZangOS 0.1`, then `booted from the BIOS into 64-bit long mode`,
+the interrupt table, the timer, the disk and its model, the files on the disk, the GDT line, and
+`ZANGOS-READY`. After that a tick line every second.
+
+Four keys do something:
+
+| key | what happens |
+| --- | --- |
+| `z` | the kernel reports the key and its scancode |
+| `u` | a program the kernel places itself runs in ring 3 and prints a line |
+| `e` | the ELF loader reads `/hello` off the disk, a real Linux binary, and runs it in ring 3 |
+| `f` | the kernel raises a breakpoint, so the fault path reports it and stops |
+
 ## Target
 
 | | |
