@@ -9,6 +9,7 @@ use core::arch::asm;
 static mut BUFFER: [u8; 256] = [0; 256];
 static mut NUMBER: [u8; 24] = [0; 24];
 static mut STAT: [u8; 144] = [0; 144];
+static mut UTS: [u8; 390] = [0; 390];
 
 const PATH: &[u8] = b"/motd.txt";
 
@@ -105,6 +106,24 @@ pub extern "C" fn _start() -> ! {
         let moved = syscall3(12, (heap + 4096) as u64, 0, 0);
         write(b"probe: heap now at ");
         write_number(moved as u64);
+        write(b"\n");
+
+        let uts = core::ptr::addr_of_mut!(UTS) as *mut u8;
+        let result = syscall3(63, uts as u64, 0, 0);
+        let uts = core::slice::from_raw_parts(uts, 390);
+        write(b"probe: uname ");
+        write_number(result as u64);
+        write(b" ");
+        let mut length = 0;
+        while length < 65 && uts[length] != 0 {
+            length += 1;
+        }
+        write(&uts[..length]);
+        write(b"\n");
+
+        let tid = syscall3(186, 0, 0, 0);
+        write(b"probe: tid ");
+        write_number(tid as u64);
         write(b"\n");
 
         let pid = syscall3(39, 0, 0, 0);

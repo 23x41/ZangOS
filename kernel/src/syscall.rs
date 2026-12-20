@@ -10,6 +10,21 @@ pub const SYS_OPEN: u64 = 2;
 pub const SYS_CLOSE: u64 = 3;
 pub const SYS_FSTAT: u64 = 5;
 pub const SYS_MMAP: u64 = 9;
+pub const SYS_LSEEK: u64 = 8;
+pub const SYS_IOCTL: u64 = 16;
+pub const SYS_DUP2: u64 = 33;
+pub const SYS_UNAME: u64 = 63;
+pub const SYS_GETUID: u64 = 102;
+pub const SYS_GETGID: u64 = 104;
+pub const SYS_GETEUID: u64 = 107;
+pub const SYS_GETEGID: u64 = 108;
+pub const SYS_RT_SIGACTION: u64 = 13;
+pub const SYS_RT_SIGPROCMASK: u64 = 14;
+pub const SYS_ARCH_PRCTL: u64 = 158;
+pub const SYS_GETTID: u64 = 186;
+pub const SYS_SET_TID_ADDRESS: u64 = 218;
+pub const SYS_SET_ROBUST_LIST: u64 = 273;
+pub const SYS_EXIT_GROUP: u64 = 231;
 pub const SYS_BRK: u64 = 12;
 pub const SYS_GETPID: u64 = 39;
 pub const SYS_EXECVE: u64 = 59;
@@ -21,6 +36,7 @@ const EBADF: i64 = -9;
 const ENOMEM: i64 = -12;
 const EINVAL: i64 = -22;
 const ECHILD: i64 = -10;
+const ENOTTY: i64 = -25;
 
 const MAX_FDS: usize = 8;
 
@@ -61,6 +77,22 @@ pub fn dispatch(number: u64, arguments: *const u64) -> u64 {
         SYS_GETPID => crate::process::current(),
         SYS_EXECVE => execve(first as *const u8, third as usize),
         SYS_WAIT4 => ECHILD as u64,
+        SYS_LSEEK => lseek(first, second as i64, third),
+        SYS_DUP2 => dup2(first, second),
+        SYS_UNAME => uname(first as *mut u8),
+        SYS_IOCTL => ENOTTY as u64,
+        SYS_GETUID | SYS_GETGID | SYS_GETEUID | SYS_GETEGID => 0,
+        SYS_GETTID | SYS_SET_TID_ADDRESS => crate::process::current(),
+        SYS_RT_SIGACTION | SYS_RT_SIGPROCMASK | SYS_ARCH_PRCTL | SYS_SET_ROBUST_LIST => 0,
+        SYS_EXIT_GROUP => {
+            crate::process::exit(first as i64);
+            crate::print_line(&format_args!("SYSCALL: exit_group({}) from ring 3", first));
+            loop {
+                unsafe {
+                    core::arch::asm!("cli", "hlt", options(nomem, nostack));
+                }
+            }
+        }
         SYS_EXIT => {
             crate::process::exit(first as i64);
             crate::print_line(&format_args!("SYSCALL: exit({}) from ring 3", first));
@@ -232,6 +264,75 @@ fn fstat(fd: u64, buffer: *mut u8) -> i64 {
         put(stat, 48, size); // st_size
         put(stat, 56, disk::SECTOR_SIZE as u64); // st_blksize
         put(stat, 64, size.div_ceil(disk::SECTOR_SIZE as u64)); // st_blocks
+    }
+    0
+}
+
+/// Moves the read position of an open file.
+fn lseek(fd: u64, offset: i64, whence: u64) -> u64 {
+    let slot = fd as usize;
+    if slot >= MAX_FDS {
+        return EBADF as u64;
+    }
+    unsafe {
+        let table = core::ptr::addr_of_mut!(FDS) as *mut OpenFile;
+        let entry = &mut *table.add(slot);
+        if !entry.open {
+            return EBADF as u64;
+        }
+        let Some(file) = fs::get(entry.file) else {
+            return EBADF as u64;
+        };
+        let size = file.size as i64;
+        let base = match whence {
+            0 => 0,
+            1 => entry.offset as i64,
+            2 => size,
+            _ => return EINVAL as u64,
+        };
+        let next = base + offset;
+        if next < 0 || next > size {
+            return EINVAL as u64;
+        }
+        entry.offset = next as usize;
+        next as u64
+    }
+}
+
+/// Copies one descriptor onto another.
+fn dup2(from: u64, to: u64) -> u64 {
+    let (from, to) = (from as usize, to as usize);
+    if from >= MAX_FDS || to >= MAX_FDS {
+        return EBADF as u64;
+    }
+    unsafe {
+        let table = core::ptr::addr_of_mut!(FDS) as *mut OpenFile;
+        if !(*table.add(from)).open {
+            return EBADF as u64;
+        }
+        let source = *table.add(from);
+        core::ptr::write(table.add(to), source);
+        to as u64
+    }
+}
+
+/// Fills the structure uname reports: six 65-byte fields.
+fn uname(buffer: *mut u8) -> u64 {
+    let fields = [
+        ("Linux", 0usize),
+        ("zangos", 1),
+        ("0.1.0", 2),
+        ("", 3),
+        ("x86_64", 4),
+        ("", 5),
+    ];
+    for (text, index) in fields {
+        let at = unsafe { buffer.add(index * 65) };
+        for (offset, byte) in text.bytes().enumerate() {
+            unsafe {
+                core::ptr::write_volatile(at.add(offset), byte);
+            }
+        }
     }
     0
 }
