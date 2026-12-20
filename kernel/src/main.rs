@@ -60,7 +60,7 @@ pub extern "C" fn kmain() -> ! {
     match disk::read_sector(0) {
         Ok(sector) => print_line(&format_args!(
             "DISK: sector 0 read, signature {:02x}{:02x} at 510, first bytes {:02x} {:02x} {:02x}",
-            sector[511], sector[510], sector[0], sector[1], sector[2]
+            sector[510], sector[511], sector[0], sector[1], sector[2]
         )),
         Err(reason) => print_line(&format_args!("DISK: sector 0 read failed: {}", reason)),
     }
