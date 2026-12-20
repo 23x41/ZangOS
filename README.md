@@ -32,9 +32,11 @@ What works today, checked on every push by `./x test`:
   timer and the keyboard as interrupts, idling with `hlt`.
 - A fault (the boot test triggers a breakpoint on purpose) is reported with its vector, error code
   and instruction pointer instead of triple-faulting the machine.
+- The primary ATA drive is driven by programmed I/O: the kernel asks it who it is and reads a sector
+  by LBA, then checks the sector it gets back.
 
-What is not built yet: UEFI boot, a disk driver, a filesystem, an ELF loader, user mode, system
-calls, processes. No Linux binary has run yet.
+What is not built yet: UEFI boot, writing to the disk, a filesystem, an ELF loader, user mode,
+system calls, processes. No Linux binary has run yet.
 
 ## Verify it yourself
 

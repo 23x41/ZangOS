@@ -19,3 +19,13 @@ pub unsafe fn inb(port: u16) -> u8 {
     }
     value
 }
+
+/// # Safety
+/// The caller must be allowed to touch `port`.
+pub unsafe fn inw(port: u16) -> u16 {
+    let value: u16;
+    unsafe {
+        asm!("in ax, dx", in("dx") port, out("ax") value, options(nomem, nostack, preserves_flags));
+    }
+    value
+}
