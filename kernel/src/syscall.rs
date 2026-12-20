@@ -80,8 +80,14 @@ pub fn dispatch(number: u64, arguments: *const u64) -> u64 {
 /// Replaces the running program with the one at `path`, and enters it. This
 /// does not return: the old program is gone.
 fn execve(path: *const u8, length: usize) -> u64 {
-    let name = unsafe { core::slice::from_raw_parts(path, length.min(64)) };
-    let name = core::str::from_utf8(name).unwrap_or("");
+    // The name lives in the program's memory, which the new program overwrites,
+    // so it is copied out before the load.
+    let mut buffer = [0u8; 64];
+    let length = length.min(63);
+    unsafe {
+        core::ptr::copy_nonoverlapping(path, buffer.as_mut_ptr(), length);
+    }
+    let name = core::str::from_utf8(&buffer[..length]).unwrap_or("");
     let name = name.strip_prefix('/').unwrap_or(name);
     let Some(index) = fs::find(name) else {
         crate::print_line(&format_args!("EXEC: no program called {}", name));
