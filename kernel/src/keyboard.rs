@@ -22,6 +22,45 @@ pub fn name(scancode: u8) -> Name {
 
 pub struct Name(u8);
 
+impl Name {
+    /// The character this key stands for, when it is a plain letter or digit.
+    pub fn is(&self, wanted: u8) -> bool {
+        self.0 == scancode_for(wanted)
+    }
+}
+
+fn scancode_for(byte: u8) -> u8 {
+    match byte {
+        b'a' => 0x1e,
+        b'b' => 0x30,
+        b'c' => 0x2e,
+        b'd' => 0x20,
+        b'e' => 0x12,
+        b'f' => 0x21,
+        b'g' => 0x22,
+        b'h' => 0x23,
+        b'i' => 0x17,
+        b'j' => 0x24,
+        b'k' => 0x25,
+        b'l' => 0x26,
+        b'm' => 0x32,
+        b'n' => 0x31,
+        b'o' => 0x18,
+        b'p' => 0x19,
+        b'q' => 0x10,
+        b'r' => 0x13,
+        b's' => 0x1f,
+        b't' => 0x14,
+        b'u' => 0x16,
+        b'v' => 0x2f,
+        b'w' => 0x11,
+        b'x' => 0x2d,
+        b'y' => 0x15,
+        b'z' => 0x2c,
+        _ => 0,
+    }
+}
+
 impl core::fmt::Display for Name {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         let text = match self.0 {

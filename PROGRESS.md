@@ -9,6 +9,17 @@ The Rust workspace, the `x` runner, the CI workflow and the boot test are in pla
 
 Proven by: `./x fmt --check`, `./x clippy`, `./x test` in CI on every push.
 
+## 2026-12-20 — M2a, the IDT and the fault path
+
+Every exception vector has its own stub and one common handler, so a fault is reported instead of
+triple-faulting the machine. The table holds 32 exception vectors; the hardware interrupt vectors
+come with the timer.
+
+- The boot test types `f` after `z`. The kernel answers with `int3`, and the fault path prints the
+  vector, the error code and the faulting instruction pointer before halting.
+
+Proven by: `./x test` (requires `FAULT: breakpoint (vector 3` on the serial port).
+
 ## 2026-12-20 — M1, boot and a key
 
 The kernel boots on the bare machine and reads the keyboard.

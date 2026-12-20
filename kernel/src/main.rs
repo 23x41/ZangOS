@@ -1,16 +1,17 @@
 //! ZangOS kernel.
 //!
-//! Milestone M1: the machine boots from the BIOS, the second stage enters
-//! 64-bit long mode with identity page tables, and this code runs on the bare
-//! hardware. It writes its name to the screen and to the serial port, then
-//! reads a key from the PS/2 keyboard and reports it.
+//! What runs today: the BIOS loads the kernel, the second stage enters 64-bit
+//! long mode with identity page tables, and this code takes over. It installs
+//! an interrupt descriptor table, prints its name to the screen and the serial
+//! port, and reads keys from the PS/2 keyboard.
 
 #![no_std]
 #![no_main]
 
-use core::arch::global_asm;
+use core::arch::{asm, global_asm};
 use core::panic::PanicInfo;
 
+mod interrupts;
 mod keyboard;
 mod port;
 mod serial;
@@ -38,10 +39,12 @@ pub extern "C" fn kmain() -> ! {
     serial::init();
     vga::clear();
 
-    let mut line = LineWriter;
-    line.line(&format_args!("{} {}", NAME, VERSION));
-    line.line(&format_args!("booted from the BIOS into 64-bit long mode"));
-    line.line(&format_args!("waiting for a key on the PS/2 keyboard"));
+    print_line(&format_args!("{} {}", NAME, VERSION));
+    print_line(&format_args!("booted from the BIOS into 64-bit long mode"));
+
+    interrupts::init();
+    print_line(&format_args!("IDT: loaded, {} exception vectors", 32));
+    print_line(&format_args!("waiting for a key on the PS/2 keyboard"));
     serial::write_str("ZANGOS-READY\n");
 
     loop {
@@ -54,22 +57,24 @@ pub extern "C" fn kmain() -> ! {
             continue;
         }
         let name = keyboard::name(scancode);
-        let mut out = LineWriter;
-        out.line(&format_args!("KEY: {} (scancode 0x{:02x})", name, scancode));
+        print_line(&format_args!("KEY: {} (scancode 0x{:02x})", name, scancode));
+        if name.is(b'f') {
+            // Deliberate fault, so the fault path is proven, not assumed.
+            unsafe { asm!("int3", options(nomem, nostack)) };
+        }
     }
 }
 
-/// Writes a line to the screen and to the serial port at the same time, so
-/// what a person sees and what the boot test reads are the same text.
+/// One line to the screen and to the serial port at the same time, so what a
+/// person sees and what the boot test reads are the same text.
+pub fn print_line(args: &core::fmt::Arguments<'_>) {
+    let mut out = LineWriter;
+    let _ = core::fmt::write(&mut out, *args);
+    vga::newline();
+    serial::write_str("\n");
+}
+
 struct LineWriter;
-
-impl LineWriter {
-    fn line(&mut self, args: &core::fmt::Arguments<'_>) {
-        let _ = core::fmt::write(self, *args);
-        vga::newline();
-        serial::write_str("\n");
-    }
-}
 
 impl core::fmt::Write for LineWriter {
     fn write_str(&mut self, s: &str) -> core::fmt::Result {
@@ -81,19 +86,11 @@ impl core::fmt::Write for LineWriter {
 
 #[panic_handler]
 fn panic(info: &PanicInfo) -> ! {
-    serial::write_str("PANIC: ");
-    let _ = core::fmt::Write::write_fmt(&mut RawSerial, format_args!("{}", info.message()));
+    let mut out = LineWriter;
+    let _ = core::fmt::write(&mut out, format_args!("PANIC: {}", info.message()));
+    vga::newline();
     serial::write_str("\n");
     loop {
         core::hint::spin_loop();
-    }
-}
-
-struct RawSerial;
-
-impl core::fmt::Write for RawSerial {
-    fn write_str(&mut self, s: &str) -> core::fmt::Result {
-        serial::write_str(s);
-        Ok(())
     }
 }

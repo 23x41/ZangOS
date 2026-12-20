@@ -16,6 +16,7 @@ READY = "ZANGOS-READY"
 EXPECTED_LINES = [
     "ZangOS 0.1",
     "booted from the BIOS into 64-bit long mode",
+    "IDT: loaded, 32 exception vectors",
     "waiting for a key on the PS/2 keyboard",
 ]
 
@@ -88,8 +89,12 @@ def main() -> int:
                     if not wait_for(serial_path, "KEY: z", 10):
                         failure = "the kernel did not report the key that was typed"
                     else:
-                        monitor(sock, f"screendump {screen_path}")
-                        ok = True
+                        monitor(sock, "sendkey f")
+                        if not wait_for(serial_path, "FAULT: breakpoint (vector 3", 10):
+                            failure = "the kernel did not report the fault the key asked for"
+                        else:
+                            monitor(sock, f"screendump {screen_path}")
+                            ok = True
                     monitor(sock, "quit")
     finally:
         try:
@@ -114,7 +119,7 @@ def main() -> int:
     if not ok:
         print(f"FAIL: {failure}")
         return 1
-    print("PASS: the kernel booted, printed its name, and reported the key")
+    print("PASS: the kernel booted, printed its name, reported the key, and reported a fault")
     return 0
 
 
