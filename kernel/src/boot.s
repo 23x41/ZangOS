@@ -26,7 +26,7 @@ _start:
     xorw %cx, %cx
     movb $2, %cl
     xorw %dx, %dx
-    movw $60, %si
+    movw $100, %si
 1:
     testw %si, %si
     jz 3f

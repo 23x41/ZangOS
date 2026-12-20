@@ -6,17 +6,18 @@ the rest of the kernel, which the boot sector loads at 0x7E00. The image is
 padded to the 60 sectors the boot sector reads.
 """
 
+import os
 import struct
 import sys
 
-SECTORS = 60
+SECTORS = 100
 SECTOR = 512
 BASE = 0x7C00
 PT_LOAD = 1
 
 # The filesystem sits after the sectors the boot sector loads, so the kernel has
 # to read it off the disk with its own driver.
-FS_LBA = 61
+FS_LBA = 101
 FS_MAGIC = b"ZFS1"
 FILES = [
     ("hello.txt", b"hello from ZangOS\n"),
@@ -53,13 +54,14 @@ def add_filesystem(image: bytearray) -> None:
 
 
 def main() -> int:
-    if len(sys.argv) not in (3, 4):
-        print("usage: mkimage.py <kernel.elf> <image> [linux binary]", file=sys.stderr)
+    if len(sys.argv) < 3:
+        print("usage: mkimage.py <kernel.elf> <image> [linux binary ...]", file=sys.stderr)
         return 2
     elf_path, image_path = sys.argv[1], sys.argv[2]
-    if len(sys.argv) == 4:
-        with open(sys.argv[3], "rb") as handle:
-            FILES.append(("hello", handle.read()))
+    for path in sys.argv[3:]:
+        name = os.path.basename(path).removesuffix("-linux")
+        with open(path, "rb") as handle:
+            FILES.append((name, handle.read()))
     elf = open(elf_path, "rb").read()
     if elf[:4] != b"\x7fELF" or elf[4] != 2:
         print(f"{elf_path}: not a 64-bit ELF", file=sys.stderr)

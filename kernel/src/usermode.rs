@@ -141,11 +141,25 @@ syscall_entry:
     movq %r11, SAVED_USER_RFLAGS(%rip)
     leaq __stack_top(%rip), %rsp
     andq $-16, %rsp
+    /* Linux leaves every register alone except rax, rcx and r11, so the
+       program's own values have to survive the call into the kernel. */
+    pushq %rdi
+    pushq %rsi
+    pushq %rdx
+    pushq %r8
+    pushq %r9
+    pushq %r10
     movq %rdx, %rcx
     movq %rsi, %rdx
     movq %rdi, %rsi
     movq %rax, %rdi
     call syscall_fast
+    popq %r10
+    popq %r9
+    popq %r8
+    popq %rdx
+    popq %rsi
+    popq %rdi
     movq SAVED_USER_RSP(%rip), %rsp
     movq SAVED_USER_RIP(%rip), %rcx
     movq SAVED_USER_RFLAGS(%rip), %r11
@@ -180,28 +194,8 @@ pub fn init_syscall() {
 /// The system call itself. Arguments follow the Linux convention: the number in
 /// rax, then rdi, rsi, rdx.
 #[no_mangle]
-pub extern "C" fn syscall_fast(number: u64, first: u64, second: u64, third: u64) {
-    match number {
-        SYS_WRITE => {
-            let buffer = second as *const u8;
-            for index in 0..third as usize {
-                let byte = unsafe { core::ptr::read_volatile(buffer.add(index)) };
-                crate::serial::write_byte(byte);
-                crate::vga::write_byte(byte);
-            }
-        }
-        SYS_EXIT => {
-            crate::print_line(&format_args!("SYSCALL: exit({}) from ring 3", first));
-            loop {
-                unsafe {
-                    core::arch::asm!("cli", "hlt", options(nomem, nostack));
-                }
-            }
-        }
-        _ => {
-            crate::print_line(&format_args!("SYSCALL: unknown number {}", number));
-        }
-    }
+pub extern "C" fn syscall_fast(number: u64, first: u64, second: u64, third: u64) -> u64 {
+    crate::syscall::dispatch(number, first, second, third)
 }
 
 unsafe fn rdmsr(msr: u32) -> u64 {
