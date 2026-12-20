@@ -3,6 +3,26 @@
 Each entry says what was proven and the command that proves it. Anything not listed here does not
 work yet.
 
+## 2026-12-21 — M3c, the timer takes the machine back
+
+A program that never waits and never exits still gives up the machine.
+
+- The timer interrupt now reaches the scheduler with the registers the program was interrupted at.
+  On every tick that caught ring 3, the kernel saves that context into the process, picks the next
+  slot that can run (in use, not ended, not waiting in `wait4`), switches address space and resumes
+  it. A process that ends with nobody waiting for it hands the machine to the next runnable one
+  instead of stopping the system.
+- Nothing is preempted inside the kernel: system calls run with interrupts off, so a switch never
+  happens halfway through one.
+
+Proven by: `./x test` (the `sched` session types `s`; `/sched` forks a child that prints in a tight
+loop and never yields, and a second child that prints once. The test requires both `sched: A` and
+`sched: B`, so the second child can only have run because the timer took the machine from the
+first).
+
+Not built yet: priority or fairness beyond plain round robin, sleeping processes, and more than
+four processes at once.
+
 ## 2026-12-21 — M3b, fork and wait
 
 A program can copy itself and wait for the copy.

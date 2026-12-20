@@ -255,7 +255,7 @@ pub extern "C" fn syscall_dispatch(frame: &Frame) {
 
 /// Called from the interrupt stub. Runs with interrupts disabled.
 #[no_mangle]
-pub extern "C" fn irq_dispatch(vector: u64) {
+pub extern "C" fn irq_dispatch(vector: u64, frame: &mut Frame) {
     match vector {
         32 => crate::timer::tick(),
         33 => {
@@ -265,6 +265,35 @@ pub extern "C" fn irq_dispatch(vector: u64) {
         _ => {}
     }
     crate::pic::acknowledge(vector);
+    // A timer tick that caught a program in ring 3 is where the machine gets
+    // handed to the next process: that is what makes a program that never
+    // yields give up the machine anyway.
+    if vector == 32 && frame.cs & 3 == 3 {
+        let context = crate::process::Context {
+            rax: frame.rax,
+            rbx: frame.rbx,
+            rcx: frame.rcx,
+            rdx: frame.rdx,
+            rsi: frame.rsi,
+            rdi: frame.rdi,
+            rbp: frame.rbp,
+            r8: frame.r8,
+            r9: frame.r9,
+            r10: frame.r10,
+            r11: frame.r11,
+            r12: frame.r12,
+            r13: frame.r13,
+            r14: frame.r14,
+            r15: frame.r15,
+            rip: frame.rip,
+            rsp: frame.rsp,
+            rflags: frame.rflags,
+        };
+        if let Some((space, next)) = crate::process::preempt(context) {
+            crate::paging::enter(&space);
+            crate::usermode::resume(&next);
+        }
+    }
 }
 
 /// Called from the common stub with the frame it built on the stack.
@@ -406,6 +435,7 @@ irq_common:
     push %r14
     push %r15
     mov 120(%rsp), %rdi
+    mov %rsp, %rsi
     call irq_dispatch
     pop %r15
     pop %r14
