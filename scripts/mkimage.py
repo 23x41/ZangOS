@@ -14,6 +14,43 @@ SECTOR = 512
 BASE = 0x7C00
 PT_LOAD = 1
 
+# The filesystem sits after the sectors the boot sector loads, so the kernel has
+# to read it off the disk with its own driver.
+FS_LBA = 61
+FS_MAGIC = b"ZFS1"
+FILES = [
+    ("hello.txt", b"hello from ZangOS\n"),
+    ("motd.txt", b"ZangOS 0.1 - read from the disk, not baked into the kernel\n"),
+]
+
+
+def add_filesystem(image: bytearray) -> None:
+    """Appends the superblock and the file data at FS_LBA."""
+    needed = FS_LBA * SECTOR
+    if len(image) > needed:
+        raise SystemExit(f"the kernel is {len(image)} bytes, the filesystem starts at {needed}")
+    image.extend(b"\0" * (needed - len(image)))
+
+    directory = bytearray(SECTOR)
+    directory[0:4] = FS_MAGIC
+    directory[4:8] = len(FILES).to_bytes(4, "little")
+    data_lba = FS_LBA + 1
+    for index, (name, contents) in enumerate(FILES):
+        base = 8 + index * 24
+        encoded = name.encode()
+        if len(encoded) >= 16:
+            raise SystemExit(f"{name}: the name does not fit in 16 bytes")
+        directory[base : base + len(encoded)] = encoded
+        directory[base + 16 : base + 20] = data_lba.to_bytes(4, "little")
+        directory[base + 20 : base + 24] = len(contents).to_bytes(4, "little")
+        data_lba += max(1, -(-len(contents) // SECTOR))
+
+    image.extend(directory)
+    for name, contents in FILES:
+        image.extend(contents)
+        sectors = max(1, -(-len(contents) // SECTOR))
+        image.extend(b"\0" * (sectors * SECTOR - len(contents)))
+
 
 def main() -> int:
     if len(sys.argv) != 3:
@@ -69,8 +106,10 @@ def main() -> int:
     # has to hold the boot sector plus those sectors.
     total = (SECTORS + 1) * SECTOR
     image.extend(b"\0" * (total - len(image)))
+    add_filesystem(image)
     with open(image_path, "wb") as handle:
         handle.write(image)
+    print(f"filesystem: {len(FILES)} files at sector {FS_LBA}")
     print(
         f"{image_path}: {len(image)} bytes, entry 0x{entry:04x}, "
         f"{len(segments)} segments, boot sector {image[510:512].hex()}, "

@@ -25,6 +25,12 @@ SECTIONS
         *(.data .data.*)
     }
 
+    /* Calls to memcpy and memset go through these two slots, so they have to
+       be in the image and the linker has to fill them. */
+    .got : {
+        *(.got .got.plt)
+    }
+
     __bss_start = ALIGN(16);
     .bss (NOLOAD) : {
         *(.bss .bss.*)

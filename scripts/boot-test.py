@@ -18,6 +18,9 @@ EXPECTED_LINES = [
     "booted from the BIOS into 64-bit long mode",
     "IDT: loaded, 48 vectors (32 exceptions, 16 interrupts)",
     "timer: 100 Hz, keyboard on interrupt",
+    "DISK: sector 0 read, signature 55aa at 510",
+    "FS: 2 files on the disk",
+    "FS: hello.txt 18 bytes: hello from ZangOS",
     "waiting for a key on the PS/2 keyboard",
 ]
 
