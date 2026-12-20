@@ -29,9 +29,9 @@ BOOT_LINES = [
 SESSIONS = [
     {
         "name": "ring3",
+        "wait": ["TICKS: 200"],
         "keys": [("z", "KEY: z"), ("u", "USER: entering ring 3")],
         "expect": [
-            "TICKS: 200",
             "hello from ring 3",
             "SYSCALL: exit(0) from ring 3",
         ],
@@ -95,6 +95,8 @@ def session(image: str, artifacts: str, spec: dict) -> tuple:
             missing = [line for line in BOOT_LINES if line not in log]
             if missing:
                 failure = f"missing from the serial log: {missing}"
+            elif not all(wait_for(serial_path, line, 15) for line in spec.get("wait", [])):
+                failure = "the timer never reached its mark before the keys were typed"
             else:
                 deadline = time.time() + 10
                 while not os.path.exists(socket_path) and time.time() < deadline:
