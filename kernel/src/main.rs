@@ -79,6 +79,11 @@ pub extern "C" fn kmain() -> ! {
                         file.size,
                         text.trim_end()
                     )),
+                    Err("the file is not text") => print_line(&format_args!(
+                        "FS: {} {} bytes, a program",
+                        file.name(),
+                        file.size
+                    )),
                     Err(reason) => print_line(&format_args!(
                         "FS: {} is unreadable: {}",
                         file.name(),
