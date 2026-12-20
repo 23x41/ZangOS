@@ -9,6 +9,19 @@ The Rust workspace, the `x` runner, the CI workflow and the boot test are in pla
 
 Proven by: `./x fmt --check`, `./x clippy`, `./x test` in CI on every push.
 
+## 2026-12-20 — M2e, ring 3
+
+Our own GDT with a task state segment, a user-accessible region at 4 MiB, and a program running in
+ring 3 that calls the kernel through `int 0x80` with the Linux system-call numbers (`write` is 1,
+`exit` is 60).
+
+- The boot test types `u`; the kernel enters ring 3, the program prints its line through the
+  `write` system call, and `exit` ends it. The fault check moved to a second boot session, because
+  each of the two ends the machine differently.
+
+Proven by: `./x test` (requires `hello from ring 3` and `SYSCALL: exit(0) from ring 3`, and in the
+second session `FAULT: breakpoint (vector 3`).
+
 ## 2026-12-20 — M2d, a filesystem
 
 A read-only filesystem on the disk: one superblock sector (`ZFS1`, a file count, then a 24-byte

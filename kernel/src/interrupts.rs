@@ -7,7 +7,7 @@
 
 use core::arch::{asm, global_asm};
 
-pub const VECTORS: usize = 48;
+pub const VECTORS: usize = 256;
 
 #[repr(C, packed)]
 #[derive(Clone, Copy)]
@@ -33,11 +33,19 @@ impl Entry {
     };
 
     fn handler(address: u64) -> Self {
+        Self::gate(address, 0x8E)
+    }
+
+    fn user_handler(address: u64) -> Self {
+        Self::gate(address, 0xEE) // ring 3 may call this one
+    }
+
+    fn gate(address: u64, attributes: u8) -> Self {
         Self {
             offset_low: address as u16,
             selector: 0x18, // our 64-bit code segment
             ist: 0,
-            attributes: 0x8E, // present, ring 0, interrupt gate
+            attributes,
             offset_mid: (address >> 16) as u16,
             offset_high: (address >> 32) as u32,
             reserved: 0,
@@ -86,12 +94,12 @@ pub fn init() {
     unsafe {
         let table = &mut *core::ptr::addr_of_mut!(TABLE);
         for (vector, entry) in table.iter_mut().enumerate() {
-            let stub = if vector < 32 {
-                EXCEPTION_STUBS[vector] as usize as u64
-            } else {
-                IRQ_STUBS[vector - 32] as usize as u64
+            *entry = match vector {
+                0..=31 => Entry::handler(EXCEPTION_STUBS[vector] as *const () as usize as u64),
+                32..=47 => Entry::handler(IRQ_STUBS[vector - 32] as *const () as usize as u64),
+                128 => Entry::user_handler(stubs::int80 as *const () as usize as u64),
+                _ => Entry::EMPTY,
             };
-            *entry = Entry::handler(stub);
         }
         let pointer = Pointer {
             limit: (core::mem::size_of::<[Entry; VECTORS]>() - 1) as u16,
@@ -210,6 +218,38 @@ mod stubs {
         pub fn irq13();
         pub fn irq14();
         pub fn irq15();
+        pub fn int80();
+    }
+}
+
+/// Called from the `int 0x80` stub, with the frame the stub saved.
+#[no_mangle]
+pub extern "C" fn syscall_dispatch(frame: &Frame) {
+    match frame.rax {
+        crate::usermode::SYS_WRITE => {
+            let buffer = frame.rsi as *const u8;
+            for index in 0..frame.rdx as usize {
+                let byte = unsafe { core::ptr::read_volatile(buffer.add(index)) };
+                crate::serial::write_byte(byte);
+                crate::vga::write_byte(byte);
+            }
+        }
+        crate::usermode::SYS_EXIT => {
+            crate::print_line(&format_args!("SYSCALL: exit({}) from ring 3", frame.rdi));
+            loop {
+                unsafe {
+                    core::arch::asm!("cli", "hlt", options(nomem, nostack));
+                }
+            }
+        }
+        number => {
+            crate::print_line(&format_args!("SYSCALL: unknown number {}", number));
+            loop {
+                unsafe {
+                    core::arch::asm!("cli", "hlt", options(nomem, nostack));
+                }
+            }
+        }
     }
 }
 
@@ -367,6 +407,48 @@ irq_common:
     push %r15
     mov 120(%rsp), %rdi
     call irq_dispatch
+    pop %r15
+    pop %r14
+    pop %r13
+    pop %r12
+    pop %r11
+    pop %r10
+    pop %r9
+    pop %r8
+    pop %rbp
+    pop %rdi
+    pop %rsi
+    pop %rdx
+    pop %rcx
+    pop %rbx
+    pop %rax
+    add $16, %rsp
+    iretq
+
+    .globl int80
+int80:
+    pushq $0
+    pushq $128
+    jmp syscall_common
+
+syscall_common:
+    push %rax
+    push %rbx
+    push %rcx
+    push %rdx
+    push %rsi
+    push %rdi
+    push %rbp
+    push %r8
+    push %r9
+    push %r10
+    push %r11
+    push %r12
+    push %r13
+    push %r14
+    push %r15
+    mov %rsp, %rdi
+    call syscall_dispatch
     pop %r15
     pop %r14
     pop %r13

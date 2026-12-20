@@ -13,12 +13,14 @@ use core::panic::PanicInfo;
 
 mod disk;
 mod fs;
+mod gdt;
 mod interrupts;
 mod keyboard;
 mod pic;
 mod port;
 mod serial;
 mod timer;
+mod usermode;
 mod vga;
 
 global_asm!(include_str!("boot.s"), options(att_syntax));
@@ -86,7 +88,12 @@ pub extern "C" fn kmain() -> ! {
         }
         Err(reason) => print_line(&format_args!("FS: {}", reason)),
     }
-    print_line(&format_args!("waiting for a key on the PS/2 keyboard"));
+    extern "C" {
+        static __stack_top: u8;
+    }
+    let stack_top = core::ptr::addr_of!(__stack_top) as u64;
+    gdt::init(stack_top);
+    print_line(&format_args!("GDT: own table loaded, TSS in place"));
     serial::write_str("ZANGOS-READY\n");
 
     unsafe { asm!("sti", options(nomem, nostack)) };
@@ -105,6 +112,10 @@ pub extern "C" fn kmain() -> ! {
             if name.is(b'f') {
                 // Deliberate fault, so the fault path is proven, not assumed.
                 unsafe { asm!("int3", options(nomem, nostack)) };
+            }
+            if name.is(b'u') {
+                print_line(&format_args!("USER: entering ring 3"));
+                usermode::enter();
             }
         }
 
