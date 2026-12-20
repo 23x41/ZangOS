@@ -56,6 +56,8 @@ SESSIONS = [
             "ZangOS 0.1 - read from the disk, not baked into the kernel",
             "probe: heap at 6291456",
             "probe: heap now at 6295552",
+            "probe: fstat 0 size 59 mode 33188",
+            "probe: mmap 8388608",
             "probe: pid 1",
             "probe: ok",
             "SYSCALL: exit(0) from ring 3",

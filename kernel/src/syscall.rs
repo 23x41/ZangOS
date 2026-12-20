@@ -8,6 +8,8 @@ pub const SYS_READ: u64 = 0;
 pub const SYS_WRITE: u64 = 1;
 pub const SYS_OPEN: u64 = 2;
 pub const SYS_CLOSE: u64 = 3;
+pub const SYS_FSTAT: u64 = 5;
+pub const SYS_MMAP: u64 = 9;
 pub const SYS_BRK: u64 = 12;
 pub const SYS_GETPID: u64 = 39;
 pub const SYS_EXIT: u64 = 60;
@@ -39,13 +41,19 @@ const HEAP_START: u64 = 0x60_0000;
 const HEAP_END: u64 = 0x80_0000;
 static mut HEAP_TOP: u64 = HEAP_START;
 
-/// Handles one call. `first`, `second` and `third` are rdi, rsi and rdx.
-pub fn dispatch(number: u64, first: u64, second: u64, third: u64) -> u64 {
+/// Handles one call. `arguments` points at the six argument registers, in the
+/// Linux order: rdi, rsi, rdx, r10, r8, r9.
+pub fn dispatch(number: u64, arguments: *const u64) -> u64 {
+    let first = unsafe { core::ptr::read_volatile(arguments) };
+    let second = unsafe { core::ptr::read_volatile(arguments.add(1)) };
+    let third = unsafe { core::ptr::read_volatile(arguments.add(2)) };
     match number {
         SYS_WRITE => write(first, second as *const u8, third as usize) as u64,
         SYS_READ => read(first, second as *mut u8, third as usize) as u64,
         SYS_OPEN => open(first as *const u8, third as usize) as u64,
         SYS_CLOSE => close(first) as u64,
+        SYS_FSTAT => fstat(first, second as *mut u8) as u64,
+        SYS_MMAP => mmap(second as usize) as u64,
         SYS_BRK => brk(first),
         SYS_GETPID => 1,
         SYS_EXIT => {
@@ -148,6 +156,56 @@ fn close(fd: u64) -> i64 {
         }
         entry.open = false;
         0
+    }
+}
+
+/// The `struct stat` Linux programs expect: 144 bytes, this field order.
+fn fstat(fd: u64, buffer: *mut u8) -> i64 {
+    let slot = fd as usize;
+    if slot >= MAX_FDS {
+        return EBADF;
+    }
+    unsafe {
+        let table = core::ptr::addr_of_mut!(FDS) as *mut OpenFile;
+        let entry = &*table.add(slot);
+        if !entry.open {
+            return EBADF;
+        }
+        let Some(file) = fs::get(entry.file) else {
+            return EBADF;
+        };
+        let stat = core::slice::from_raw_parts_mut(buffer, 144);
+        for byte in stat.iter_mut() {
+            *byte = 0;
+        }
+        let size = file.size as u64;
+        put(stat, 8, entry.file as u64); // st_ino
+        put(stat, 16, 1); // st_nlink
+        put(stat, 24, 0o100644); // st_mode: a regular file, readable
+        put(stat, 48, size); // st_size
+        put(stat, 56, disk::SECTOR_SIZE as u64); // st_blksize
+        put(stat, 64, size.div_ceil(disk::SECTOR_SIZE as u64)); // st_blocks
+    }
+    0
+}
+
+fn put(stat: &mut [u8], at: usize, value: u64) {
+    stat[at..at + 8].copy_from_slice(&value.to_le_bytes());
+}
+
+/// Anonymous memory for the program, from a bump region above the heap.
+fn mmap(length: usize) -> i64 {
+    const MMAP_START: u64 = 0x80_0000;
+    const MMAP_END: u64 = 0xA0_0000;
+    static mut MMAP_TOP: u64 = MMAP_START;
+    unsafe {
+        let rounded = (length as u64).div_ceil(4096) * 4096;
+        let start = MMAP_TOP;
+        if start + rounded > MMAP_END {
+            return ENOMEM;
+        }
+        MMAP_TOP = start + rounded;
+        start as i64
     }
 }
 

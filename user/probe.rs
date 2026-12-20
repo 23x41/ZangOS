@@ -8,6 +8,7 @@ use core::arch::asm;
 
 static mut BUFFER: [u8; 256] = [0; 256];
 static mut NUMBER: [u8; 24] = [0; 24];
+static mut STAT: [u8; 144] = [0; 144];
 
 const PATH: &[u8] = b"/motd.txt";
 
@@ -76,6 +77,23 @@ pub extern "C" fn _start() -> ! {
         write_number(read as u64);
         write(b" bytes\n");
         write(core::slice::from_raw_parts(buffer, read as usize));
+
+        let stat = core::ptr::addr_of_mut!(STAT) as *mut u8;
+        let result = syscall3(5, fd as u64, stat as u64, 0);
+        let size = u64::from_le_bytes(*(stat.add(48) as *const [u8; 8]));
+        let mode = u64::from_le_bytes(*(stat.add(24) as *const [u8; 8]));
+        write(b"probe: fstat ");
+        write_number(result as u64);
+        write(b" size ");
+        write_number(size);
+        write(b" mode ");
+        write_number(mode);
+        write(b"\n");
+
+        let mapped = syscall3(9, 0, 8192, 3);
+        write(b"probe: mmap ");
+        write_number(mapped as u64);
+        write(b"\n");
 
         syscall3(3, fd as u64, 0, 0);
 

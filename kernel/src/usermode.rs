@@ -67,7 +67,7 @@ fn mark_user_pages() {
         let pd = core::ptr::addr_of_mut!(crate::PD) as *mut u64;
         core::ptr::write_volatile(pml4, core::ptr::read_volatile(pml4) | 0x04);
         core::ptr::write_volatile(pdpt, core::ptr::read_volatile(pdpt) | 0x04);
-        for index in 1..3 {
+        for index in 1..5 {
             let value = core::ptr::read_volatile(pd.add(index));
             core::ptr::write_volatile(pd.add(index), value | 0x04);
         }
@@ -142,24 +142,23 @@ syscall_entry:
     leaq __stack_top(%rip), %rsp
     andq $-16, %rsp
     /* Linux leaves every register alone except rax, rcx and r11, so the
-       program's own values have to survive the call into the kernel. */
-    pushq %rdi
-    pushq %rsi
-    pushq %rdx
-    pushq %r8
+       program's own values have to survive the call into the kernel. The six
+       argument registers are also the argument array the kernel reads. */
     pushq %r9
+    pushq %r8
     pushq %r10
-    movq %rdx, %rcx
-    movq %rsi, %rdx
-    movq %rdi, %rsi
+    pushq %rdx
+    pushq %rsi
+    pushq %rdi
+    movq %rsp, %rsi
     movq %rax, %rdi
     call syscall_fast
-    popq %r10
-    popq %r9
-    popq %r8
-    popq %rdx
-    popq %rsi
     popq %rdi
+    popq %rsi
+    popq %rdx
+    popq %r10
+    popq %r8
+    popq %r9
     movq SAVED_USER_RSP(%rip), %rsp
     movq SAVED_USER_RIP(%rip), %rcx
     movq SAVED_USER_RFLAGS(%rip), %r11
@@ -194,8 +193,8 @@ pub fn init_syscall() {
 /// The system call itself. Arguments follow the Linux convention: the number in
 /// rax, then rdi, rsi, rdx.
 #[no_mangle]
-pub extern "C" fn syscall_fast(number: u64, first: u64, second: u64, third: u64) -> u64 {
-    crate::syscall::dispatch(number, first, second, third)
+pub extern "C" fn syscall_fast(number: u64, arguments: *const u64) -> u64 {
+    crate::syscall::dispatch(number, arguments)
 }
 
 unsafe fn rdmsr(msr: u32) -> u64 {
