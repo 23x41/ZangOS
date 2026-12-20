@@ -34,8 +34,10 @@ What works today, checked on every push by `./x test`:
   and instruction pointer instead of triple-faulting the machine.
 - The primary ATA drive is driven by programmed I/O: the kernel asks it who it is and reads a sector
   by LBA, then checks the sector it gets back.
+- A read-only filesystem on the disk (built by `scripts/mkimage.py`) is mounted and its files are
+  listed and printed.
 
-What is not built yet: UEFI boot, writing to the disk, a filesystem, an ELF loader, user mode,
+What is not built yet: UEFI boot, writing to the disk, directories, an ELF loader, user mode,
 system calls, processes. No Linux binary has run yet.
 
 ## Verify it yourself
@@ -70,8 +72,8 @@ Needs `rustup` (the toolchain is pinned in `rust-toolchain.toml`) and `qemu-syst
 
 ## Layout
 
-- `kernel/` — the kernel crate: the boot assembly (`src/boot.s`), the serial port, the VGA text
-  screen, the PS/2 keyboard and the interrupt table
+- `kernel/` — the kernel crate: the boot assembly (`src/boot.s`), the interrupt table, the timer,
+  the serial port, the VGA text screen, the PS/2 keyboard, the ATA driver and the filesystem
 - `kernel/linker.ld` — the layout: boot sector at 0x7C00, second stage at 0x7E00, kernel after it
 - `scripts/mkimage.py` — turns the linked kernel into a bootable disk image
 - `scripts/boot-test.py` — boots the image in QEMU and checks what it does

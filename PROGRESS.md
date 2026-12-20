@@ -9,6 +9,17 @@ The Rust workspace, the `x` runner, the CI workflow and the boot test are in pla
 
 Proven by: `./x fmt --check`, `./x clippy`, `./x test` in CI on every push.
 
+## 2026-12-20 — M2d, a filesystem
+
+A read-only filesystem on the disk: one superblock sector (`ZFS1`, a file count, then a 24-byte
+entry per file) followed by the file data. The image builder writes it; the kernel mounts it and
+reads the files with the ATA driver.
+
+- On boot the kernel lists the files and prints the contents of each one.
+
+Proven by: `./x test` (requires `FS: 2 files on the disk` and
+`FS: hello.txt 18 bytes: hello from ZangOS`).
+
 ## 2026-12-20 — M2c, the disk
 
 The primary ATA drive answers identify and reads a sector by LBA through programmed I/O.

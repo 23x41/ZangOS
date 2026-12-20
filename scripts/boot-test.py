@@ -19,6 +19,8 @@ EXPECTED_LINES = [
     "IDT: loaded, 48 vectors (32 exceptions, 16 interrupts)",
     "timer: 100 Hz, keyboard on interrupt",
     "DISK: sector 0 read, signature 55aa at 510",
+    "FS: 2 files on the disk",
+    "FS: hello.txt 18 bytes: hello from ZangOS",
     "waiting for a key on the PS/2 keyboard",
 ]
 

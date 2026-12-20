@@ -12,6 +12,7 @@ use core::arch::{asm, global_asm};
 use core::panic::PanicInfo;
 
 mod disk;
+mod fs;
 mod interrupts;
 mod keyboard;
 mod pic;
@@ -62,6 +63,28 @@ pub extern "C" fn kmain() -> ! {
             sector[511], sector[510], sector[0], sector[1], sector[2]
         )),
         Err(reason) => print_line(&format_args!("DISK: sector 0 read failed: {}", reason)),
+    }
+    match fs::mount() {
+        Ok(count) => {
+            print_line(&format_args!("FS: {} files on the disk", count));
+            for index in 0..count {
+                let Some(file) = fs::get(index) else { break };
+                match fs::contents(file) {
+                    Ok(text) => print_line(&format_args!(
+                        "FS: {} {} bytes: {}",
+                        file.name(),
+                        file.size,
+                        text.trim_end()
+                    )),
+                    Err(reason) => print_line(&format_args!(
+                        "FS: {} is unreadable: {}",
+                        file.name(),
+                        reason
+                    )),
+                }
+            }
+        }
+        Err(reason) => print_line(&format_args!("FS: {}", reason)),
     }
     print_line(&format_args!("waiting for a key on the PS/2 keyboard"));
     serial::write_str("ZANGOS-READY\n");
