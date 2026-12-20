@@ -199,7 +199,9 @@ _start32:
     movl $PML4, %eax
     movl %eax, %cr3
     movl %cr4, %eax
-    orl $0x20, %eax
+    /* PAE, and the two bits that let a program use SSE: without them an
+       instruction like movdqu raises an invalid-opcode fault. */
+    orl $0x620, %eax
     movl %eax, %cr4
     movl $0xC0000080, %ecx
     rdmsr
