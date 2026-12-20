@@ -19,6 +19,7 @@ mod interrupts;
 mod keyboard;
 mod pic;
 mod port;
+mod process;
 mod serial;
 mod syscall;
 mod timer;
@@ -101,6 +102,7 @@ pub extern "C" fn kmain() -> ! {
     let stack_top = core::ptr::addr_of!(__stack_top) as u64;
     gdt::init(stack_top);
     usermode::init_syscall();
+    process::start();
     print_line(&format_args!("GDT: own table loaded, TSS in place"));
     serial::write_str("ZANGOS-READY\n");
 
@@ -120,6 +122,21 @@ pub extern "C" fn kmain() -> ! {
             if name.is(b'f') {
                 // Deliberate fault, so the fault path is proven, not assumed.
                 unsafe { asm!("int3", options(nomem, nostack)) };
+            }
+            if name.is(b'c') {
+                match fs::find("chain")
+                    .ok_or("no program called chain on the disk")
+                    .and_then(elf::load)
+                {
+                    Ok(entry) => {
+                        print_line(&format_args!(
+                            "ELF: loaded /chain, entry 0x{:x}, entering ring 3",
+                            entry
+                        ));
+                        usermode::enter_at(entry);
+                    }
+                    Err(reason) => print_line(&format_args!("ELF: {}", reason)),
+                }
             }
             if name.is(b'p') {
                 match fs::find("probe")
