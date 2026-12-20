@@ -12,12 +12,15 @@ pub const SYS_FSTAT: u64 = 5;
 pub const SYS_MMAP: u64 = 9;
 pub const SYS_BRK: u64 = 12;
 pub const SYS_GETPID: u64 = 39;
+pub const SYS_EXECVE: u64 = 59;
 pub const SYS_EXIT: u64 = 60;
+pub const SYS_WAIT4: u64 = 61;
 
 const ENOENT: i64 = -2;
 const EBADF: i64 = -9;
 const ENOMEM: i64 = -12;
 const EINVAL: i64 = -22;
+const ECHILD: i64 = -10;
 
 const MAX_FDS: usize = 8;
 
@@ -55,8 +58,11 @@ pub fn dispatch(number: u64, arguments: *const u64) -> u64 {
         SYS_FSTAT => fstat(first, second as *mut u8) as u64,
         SYS_MMAP => mmap(second as usize) as u64,
         SYS_BRK => brk(first),
-        SYS_GETPID => 1,
+        SYS_GETPID => crate::process::current(),
+        SYS_EXECVE => execve(first as *const u8, third as usize),
+        SYS_WAIT4 => ECHILD as u64,
         SYS_EXIT => {
+            crate::process::exit(first as i64);
             crate::print_line(&format_args!("SYSCALL: exit({}) from ring 3", first));
             loop {
                 unsafe {
@@ -68,6 +74,47 @@ pub fn dispatch(number: u64, arguments: *const u64) -> u64 {
             crate::print_line(&format_args!("SYSCALL: unknown number {}", number));
             (-38i64) as u64 // ENOSYS
         }
+    }
+}
+
+/// Replaces the running program with the one at `path`, and enters it. This
+/// does not return: the old program is gone.
+fn execve(path: *const u8, length: usize) -> u64 {
+    // The name lives in the program's memory, which the new program overwrites,
+    // so it is copied out before the load.
+    let mut buffer = [0u8; 64];
+    let length = length.min(63);
+    unsafe {
+        core::ptr::copy_nonoverlapping(path, buffer.as_mut_ptr(), length);
+    }
+    let name = core::str::from_utf8(&buffer[..length]).unwrap_or("");
+    let name = name.strip_prefix('/').unwrap_or(name);
+    let Some(index) = fs::find(name) else {
+        crate::print_line(&format_args!("EXEC: no program called {}", name));
+        return ENOENT as u64;
+    };
+    match crate::elf::load(index) {
+        Ok(entry) => {
+            reset();
+            crate::print_line(&format_args!("EXEC: {} at entry 0x{:x}", name, entry));
+            crate::usermode::enter_at(entry)
+        }
+        Err(reason) => {
+            crate::print_line(&format_args!("EXEC: {}", reason));
+            ENOENT as u64
+        }
+    }
+}
+
+/// A new program starts with no open files and an empty heap.
+fn reset() {
+    unsafe {
+        let table = core::ptr::addr_of_mut!(FDS) as *mut OpenFile;
+        for slot in 0..MAX_FDS {
+            table.add(slot).write(CLOSED);
+        }
+        core::ptr::write(core::ptr::addr_of_mut!(HEAP_TOP), HEAP_START);
+        core::ptr::write(core::ptr::addr_of_mut!(MMAP_TOP), MMAP_START);
     }
 }
 
@@ -194,10 +241,11 @@ fn put(stat: &mut [u8], at: usize, value: u64) {
 }
 
 /// Anonymous memory for the program, from a bump region above the heap.
+const MMAP_START: u64 = 0x80_0000;
+const MMAP_END: u64 = 0xA0_0000;
+static mut MMAP_TOP: u64 = MMAP_START;
+
 fn mmap(length: usize) -> i64 {
-    const MMAP_START: u64 = 0x80_0000;
-    const MMAP_END: u64 = 0xA0_0000;
-    static mut MMAP_TOP: u64 = MMAP_START;
     unsafe {
         let rounded = (length as u64).div_ceil(4096) * 4096;
         let start = MMAP_TOP;
