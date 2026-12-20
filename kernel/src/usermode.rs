@@ -46,10 +46,10 @@ pub fn enter() -> ! {
             "push {cs}",
             "push {rip}",
             "iretq",
-            ss = in(reg) crate::gdt::USER_DATA as u64,
+            ss = in(reg) (crate::gdt::USER_DATA | 3) as u64,
             rsp = in(reg) STACK_TOP,
             rflags = in(reg) 0x202u64,
-            cs = in(reg) crate::gdt::USER_CODE as u64,
+            cs = in(reg) (crate::gdt::USER_CODE | 3) as u64,
             rip = in(reg) PROGRAM,
             options(noreturn)
         );
