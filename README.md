@@ -36,9 +36,12 @@ What works today, checked on every push by `./x test`:
   by LBA, then checks the sector it gets back.
 - A read-only filesystem on the disk (built by `scripts/mkimage.py`) is mounted and its files are
   listed and printed.
+- An ELF64 loader reads a program off that filesystem, copies its segments into user memory and
+  enters it in ring 3. The program is a real Linux executable, built for Linux with the Linux
+  system-call ABI.
 
-What is not built yet: UEFI boot, writing to the disk, directories, an ELF loader, user mode,
-system calls, processes. No Linux binary has run yet.
+What is not built yet: UEFI boot, writing to the disk, directories, more than two system calls,
+processes, a shell. One small Linux binary runs; busybox does not yet.
 
 ## Verify it yourself
 

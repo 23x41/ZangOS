@@ -6,14 +6,24 @@ cd "$(dirname "$0")"
 TARGET_DIR="target/x86_64-unknown-none/release"
 KERNEL="$TARGET_DIR/zangos-kernel"
 IMAGE="zangos.img"
+USER_BIN="target/hello-linux"
 
 build() {
     cargo build --release --target x86_64-unknown-none
 }
 
+# The program that runs on both systems: built for Linux, with the Linux
+# system-call ABI and no libc.
+build_user() {
+    rustc --edition 2021 --target x86_64-unknown-linux-gnu -O -C panic=abort \
+        -C link-arg=-nostartfiles -C link-arg=-nostdlib -C link-arg=-static \
+        -C link-arg=-Ttext=0x400000 -o "$USER_BIN" user/hello.rs
+}
+
 image() {
     build
-    python3 scripts/mkimage.py "$KERNEL" "$IMAGE"
+    build_user
+    python3 scripts/mkimage.py "$KERNEL" "$IMAGE" "$USER_BIN"
 }
 
 case "${1:-build}" in

@@ -53,10 +53,13 @@ def add_filesystem(image: bytearray) -> None:
 
 
 def main() -> int:
-    if len(sys.argv) != 3:
-        print("usage: mkimage.py <kernel.elf> <image>", file=sys.stderr)
+    if len(sys.argv) not in (3, 4):
+        print("usage: mkimage.py <kernel.elf> <image> [linux binary]", file=sys.stderr)
         return 2
     elf_path, image_path = sys.argv[1], sys.argv[2]
+    if len(sys.argv) == 4:
+        with open(sys.argv[3], "rb") as handle:
+            FILES.append(("hello", handle.read()))
     elf = open(elf_path, "rb").read()
     if elf[:4] != b"\x7fELF" or elf[4] != 2:
         print(f"{elf_path}: not a 64-bit ELF", file=sys.stderr)

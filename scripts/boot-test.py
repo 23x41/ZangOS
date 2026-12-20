@@ -37,6 +37,15 @@ SESSIONS = [
         ],
     },
     {
+        "name": "elf",
+        "wait": ["TICKS: 200"],
+        "keys": [("e", "ELF: loaded /hello")],
+        "expect": [
+            "hello from a Linux binary",
+            "SYSCALL: exit(0) from ring 3",
+        ],
+    },
+    {
         "name": "fault",
         "keys": [("f", "KEY: f")],
         "expect": ["FAULT: breakpoint (vector 3"],

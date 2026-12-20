@@ -15,21 +15,10 @@ const MESSAGE: &[u8] = b"hello from ring 3\n";
 pub const SYS_WRITE: u64 = 1;
 pub const SYS_EXIT: u64 = 60;
 
-/// Marks the user region and jumps into it.
+/// Marks the user region, places the built-in program there, and jumps to it.
 pub fn enter() -> ! {
+    mark_user_pages();
     unsafe {
-        // The user bit has to be set at every level of the walk, and only on
-        // the entries that cover the user region: PML4[0], PDPT[0], and the
-        // 2 MiB page that holds 4 MiB..6 MiB.
-        let pml4 = core::ptr::addr_of_mut!(crate::PML4) as *mut u64;
-        let pdpt = core::ptr::addr_of_mut!(crate::PDPT) as *mut u64;
-        let pd = core::ptr::addr_of_mut!(crate::PD) as *mut u64;
-        core::ptr::write_volatile(pml4, core::ptr::read_volatile(pml4) | 0x04);
-        core::ptr::write_volatile(pdpt, core::ptr::read_volatile(pdpt) | 0x04);
-        let entry = core::ptr::read_volatile(pd.add(2));
-        core::ptr::write_volatile(pd.add(2), entry | 0x04);
-        asm!("mov {tmp}, cr3", "mov cr3, {tmp}", tmp = out(reg) _);
-
         let code = program();
         let target = PROGRAM as *mut u8;
         for (index, byte) in code.iter().enumerate() {
@@ -38,12 +27,19 @@ pub fn enter() -> ! {
         for (index, byte) in MESSAGE.iter().enumerate() {
             core::ptr::write_volatile(target.add(code.len() + index), *byte);
         }
-
         let stack = STACK_TOP as *mut u8;
         for index in 0..16 {
             core::ptr::write_volatile(stack.add(index), 0);
         }
+    }
+    enter_at(PROGRAM)
+}
 
+/// Marks the user region and jumps to `entry` in ring 3. Nothing is placed for
+/// the program: it is already in memory, put there by the ELF loader.
+pub fn enter_at(entry: u64) -> ! {
+    mark_user_pages();
+    unsafe {
         asm!(
             "push {ss}",
             "push {rsp}",
@@ -55,9 +51,27 @@ pub fn enter() -> ! {
             rsp = in(reg) STACK_TOP,
             rflags = in(reg) 0x202u64,
             cs = in(reg) (crate::gdt::USER_CODE | 3) as u64,
-            rip = in(reg) PROGRAM,
+            rip = in(reg) entry,
             options(noreturn)
         );
+    }
+}
+
+/// The user bit has to be set at every level of the page walk, and only on the
+/// entries that cover the user region: PML4[0], PDPT[0], and the two 2 MiB
+/// pages that hold 2 MiB..6 MiB.
+fn mark_user_pages() {
+    unsafe {
+        let pml4 = core::ptr::addr_of_mut!(crate::PML4) as *mut u64;
+        let pdpt = core::ptr::addr_of_mut!(crate::PDPT) as *mut u64;
+        let pd = core::ptr::addr_of_mut!(crate::PD) as *mut u64;
+        core::ptr::write_volatile(pml4, core::ptr::read_volatile(pml4) | 0x04);
+        core::ptr::write_volatile(pdpt, core::ptr::read_volatile(pdpt) | 0x04);
+        for index in 1..3 {
+            let value = core::ptr::read_volatile(pd.add(index));
+            core::ptr::write_volatile(pd.add(index), value | 0x04);
+        }
+        asm!("mov {tmp}, cr3", "mov cr3, {tmp}", tmp = out(reg) _);
     }
 }
 
