@@ -20,6 +20,7 @@ mod keyboard;
 mod pic;
 mod port;
 mod serial;
+mod syscall;
 mod timer;
 mod usermode;
 mod vga;
@@ -119,6 +120,21 @@ pub extern "C" fn kmain() -> ! {
             if name.is(b'f') {
                 // Deliberate fault, so the fault path is proven, not assumed.
                 unsafe { asm!("int3", options(nomem, nostack)) };
+            }
+            if name.is(b'p') {
+                match fs::find("probe")
+                    .ok_or("no program called probe on the disk")
+                    .and_then(elf::load)
+                {
+                    Ok(entry) => {
+                        print_line(&format_args!(
+                            "ELF: loaded /probe, entry 0x{:x}, entering ring 3",
+                            entry
+                        ));
+                        usermode::enter_at(entry);
+                    }
+                    Err(reason) => print_line(&format_args!("ELF: {}", reason)),
+                }
             }
             if name.is(b'e') {
                 match fs::find("hello")
