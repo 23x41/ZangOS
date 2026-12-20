@@ -1,18 +1,36 @@
 //! The PS/2 keyboard, polled through the i8042 controller.
 
-use crate::port::inb;
+use core::sync::atomic::{AtomicUsize, Ordering};
 
-const STATUS: u16 = 0x64;
-const DATA: u16 = 0x60;
+const QUEUE_SIZE: usize = 32;
 
-/// Returns the next scancode, if the controller has one waiting.
-pub fn poll() -> Option<u8> {
-    unsafe {
-        if inb(STATUS) & 0x01 == 0 {
-            return None;
-        }
-        Some(inb(DATA))
+static mut QUEUE: [u8; QUEUE_SIZE] = [0; QUEUE_SIZE];
+static HEAD: AtomicUsize = AtomicUsize::new(0);
+static TAIL: AtomicUsize = AtomicUsize::new(0);
+
+/// Called from the keyboard interrupt. Drops the scancode when the queue is
+/// full rather than overwriting one that has not been read.
+pub fn push(scancode: u8) {
+    let head = HEAD.load(Ordering::Relaxed);
+    let next = (head + 1) % QUEUE_SIZE;
+    if next == TAIL.load(Ordering::Acquire) {
+        return;
     }
+    unsafe {
+        QUEUE[head] = scancode;
+    }
+    HEAD.store(next, Ordering::Release);
+}
+
+/// The next scancode, if one has arrived.
+pub fn pop() -> Option<u8> {
+    let tail = TAIL.load(Ordering::Relaxed);
+    if tail == HEAD.load(Ordering::Acquire) {
+        return None;
+    }
+    let scancode = unsafe { QUEUE[tail] };
+    TAIL.store((tail + 1) % QUEUE_SIZE, Ordering::Release);
+    Some(scancode)
 }
 
 /// A readable name for the scancodes this milestone reports.

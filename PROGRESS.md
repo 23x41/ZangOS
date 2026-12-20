@@ -9,6 +9,17 @@ The Rust workspace, the `x` runner, the CI workflow and the boot test are in pla
 
 Proven by: `./x fmt --check`, `./x clippy`, `./x test` in CI on every push.
 
+## 2026-12-20 — M2b, the timer and hardware interrupts
+
+The two 8259 controllers are remapped to vectors 32..47, the PIT ticks 100 times a second, and the
+keyboard arrives as an interrupt instead of being polled. The kernel idles with `hlt` and wakes on
+the timer or a key.
+
+- The boot test waits for `TICKS: 200`, then types `z` (the kernel reports the key) and `f` (the
+  kernel raises a breakpoint and the fault path reports it).
+
+Proven by: `./x test` (requires `TICKS: 200`, `KEY: z`, `FAULT: breakpoint (vector 3`).
+
 ## 2026-12-20 — M2a, the IDT and the fault path
 
 Every exception vector has its own stub and one common handler, so a fault is reported instead of

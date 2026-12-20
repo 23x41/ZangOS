@@ -86,7 +86,11 @@ pub fn init() {
     unsafe {
         let table = &mut *core::ptr::addr_of_mut!(TABLE);
         for (vector, entry) in table.iter_mut().enumerate() {
-            let stub = STUBS[vector] as usize as u64;
+            let stub = if vector < 32 {
+                EXCEPTION_STUBS[vector] as usize as u64
+            } else {
+                IRQ_STUBS[vector - 32] as usize as u64
+            };
             *entry = Entry::handler(stub);
         }
         let pointer = Pointer {
@@ -100,7 +104,7 @@ pub fn init() {
 type Stub = unsafe extern "C" fn();
 
 /// One entry per exception vector, in vector order.
-static STUBS: [Stub; 32] = [
+static EXCEPTION_STUBS: [Stub; 32] = [
     stubs::isr0,
     stubs::isr1,
     stubs::isr2,
@@ -133,6 +137,26 @@ static STUBS: [Stub; 32] = [
     stubs::isr29,
     stubs::isr30,
     stubs::isr31,
+];
+
+/// One entry per hardware interrupt vector (32..47), in vector order.
+static IRQ_STUBS: [Stub; 16] = [
+    stubs::irq0,
+    stubs::irq1,
+    stubs::irq2,
+    stubs::irq3,
+    stubs::irq4,
+    stubs::irq5,
+    stubs::irq6,
+    stubs::irq7,
+    stubs::irq8,
+    stubs::irq9,
+    stubs::irq10,
+    stubs::irq11,
+    stubs::irq12,
+    stubs::irq13,
+    stubs::irq14,
+    stubs::irq15,
 ];
 
 /// Names the assembly stubs so Rust can take their addresses.
@@ -170,7 +194,37 @@ mod stubs {
         pub fn isr29();
         pub fn isr30();
         pub fn isr31();
+        pub fn irq0();
+        pub fn irq1();
+        pub fn irq2();
+        pub fn irq3();
+        pub fn irq4();
+        pub fn irq5();
+        pub fn irq6();
+        pub fn irq7();
+        pub fn irq8();
+        pub fn irq9();
+        pub fn irq10();
+        pub fn irq11();
+        pub fn irq12();
+        pub fn irq13();
+        pub fn irq14();
+        pub fn irq15();
     }
+}
+
+/// Called from the interrupt stub. Runs with interrupts disabled.
+#[no_mangle]
+pub extern "C" fn irq_dispatch(vector: u64) {
+    match vector {
+        32 => crate::timer::tick(),
+        33 => {
+            let scancode = unsafe { crate::port::inb(0x60) };
+            crate::keyboard::push(scancode);
+        }
+        _ => {}
+    }
+    crate::pic::acknowledge(vector);
 }
 
 /// Called from the common stub with the frame it built on the stack.
@@ -269,6 +323,67 @@ isr\number:
     ISR_ERROR    29
     ISR_ERROR    30
     ISR_NO_ERROR 31
+
+    .macro IRQ number
+    .globl irq\number
+irq\number:
+    pushq $0
+    pushq $(\number + 32)
+    jmp irq_common
+    .endm
+
+    IRQ 0
+    IRQ 1
+    IRQ 2
+    IRQ 3
+    IRQ 4
+    IRQ 5
+    IRQ 6
+    IRQ 7
+    IRQ 8
+    IRQ 9
+    IRQ 10
+    IRQ 11
+    IRQ 12
+    IRQ 13
+    IRQ 14
+    IRQ 15
+
+irq_common:
+    push %rax
+    push %rbx
+    push %rcx
+    push %rdx
+    push %rsi
+    push %rdi
+    push %rbp
+    push %r8
+    push %r9
+    push %r10
+    push %r11
+    push %r12
+    push %r13
+    push %r14
+    push %r15
+    mov 120(%rsp), %rdi
+    call irq_dispatch
+    pop %r15
+    pop %r14
+    pop %r13
+    pop %r12
+    pop %r11
+    pop %r10
+    pop %r9
+    pop %r8
+    pop %rbp
+    pop %rdi
+    pop %rsi
+    pop %rdx
+    pop %rcx
+    pop %rbx
+    pop %rax
+    add $16, %rsp
+    iretq
 
 isr_common:
     push %rax

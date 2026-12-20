@@ -13,8 +13,10 @@ use core::panic::PanicInfo;
 
 mod interrupts;
 mod keyboard;
+mod pic;
 mod port;
 mod serial;
+mod timer;
 mod vga;
 
 global_asm!(include_str!("boot.s"), options(att_syntax));
@@ -43,24 +45,38 @@ pub extern "C" fn kmain() -> ! {
     print_line(&format_args!("booted from the BIOS into 64-bit long mode"));
 
     interrupts::init();
-    print_line(&format_args!("IDT: loaded, {} exception vectors", 32));
+    pic::init();
+    timer::init();
+    print_line(&format_args!(
+        "IDT: loaded, 48 vectors (32 exceptions, 16 interrupts)"
+    ));
+    print_line(&format_args!("timer: 100 Hz, keyboard on interrupt"));
     print_line(&format_args!("waiting for a key on the PS/2 keyboard"));
     serial::write_str("ZANGOS-READY\n");
 
+    unsafe { asm!("sti", options(nomem, nostack)) };
+
+    let mut reported = 0;
     loop {
-        let Some(scancode) = keyboard::poll() else {
-            core::hint::spin_loop();
-            continue;
-        };
-        if scancode & 0x80 != 0 {
-            // Key release, nothing to report.
-            continue;
+        unsafe { asm!("hlt", options(nomem, nostack)) };
+
+        while let Some(scancode) = keyboard::pop() {
+            if scancode & 0x80 != 0 {
+                // Key release, nothing to report.
+                continue;
+            }
+            let name = keyboard::name(scancode);
+            print_line(&format_args!("KEY: {} (scancode 0x{:02x})", name, scancode));
+            if name.is(b'f') {
+                // Deliberate fault, so the fault path is proven, not assumed.
+                unsafe { asm!("int3", options(nomem, nostack)) };
+            }
         }
-        let name = keyboard::name(scancode);
-        print_line(&format_args!("KEY: {} (scancode 0x{:02x})", name, scancode));
-        if name.is(b'f') {
-            // Deliberate fault, so the fault path is proven, not assumed.
-            unsafe { asm!("int3", options(nomem, nostack)) };
+
+        let ticks = timer::ticks();
+        if ticks / 100 > reported {
+            reported = ticks / 100;
+            print_line(&format_args!("TICKS: {}", reported * 100));
         }
     }
 }
