@@ -208,6 +208,36 @@ pub fn wait(context: &Context, wanted: i64, status_at: u64) -> u64 {
     crate::usermode::resume(&child.context)
 }
 
+/// Hands the machine to the next runnable process, if there is one. Called from
+/// the timer, with the registers the program was interrupted at.
+pub fn preempt(context: Context) -> Option<(Space, Context)> {
+    let me = running();
+    unsafe {
+        (*entry(me)).context = context;
+    }
+    let index = next_runnable(me)?;
+    if index == me {
+        return None;
+    }
+    unsafe {
+        CURRENT = index;
+    }
+    let process = unsafe { *entry(index) };
+    Some((process.space, process.context))
+}
+
+/// The next slot after `from` that could run: in use, not ended, not waiting.
+fn next_runnable(from: usize) -> Option<usize> {
+    for step in 1..=MAX {
+        let index = (from + step) % MAX;
+        let process = unsafe { *entry(index) };
+        if process.used && !process.exited && !process.waiting {
+            return Some(index);
+        }
+    }
+    None
+}
+
 /// Ends the running process. A parent waiting for it gets the machine back
 /// with this process's pid as the result of its wait.
 pub fn exit(status: i64) -> ! {
@@ -235,6 +265,16 @@ pub fn exit(status: i64) -> ! {
             paging::enter(&parent.space);
         }
         crate::usermode::resume(&unsafe { (*entry(other)).context })
+    }
+    // Nobody was waiting for this process, but another one may be runnable:
+    // give it the machine rather than stopping the whole system.
+    if let Some(index) = next_runnable(index) {
+        let next = unsafe { *entry(index) };
+        unsafe {
+            CURRENT = index;
+            paging::enter(&next.space);
+        }
+        crate::usermode::resume(&next.context)
     }
     loop {
         unsafe {

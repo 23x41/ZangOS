@@ -139,6 +139,9 @@ pub extern "C" fn kmain() -> ! {
             if name.is(b'k') {
                 run_program("forker");
             }
+            if name.is(b's') {
+                run_program("sched");
+            }
         }
 
         let ticks = timer::ticks();
