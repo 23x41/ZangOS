@@ -18,12 +18,17 @@ pub const SYS_EXIT: u64 = 60;
 /// Marks the user region and jumps into it.
 pub fn enter() -> ! {
     unsafe {
-        // Present, writable, user: 4 MiB..6 MiB, 2 MiB pages.
+        // The user bit has to be set at every level of the walk, and only on
+        // the entries that cover the user region: PML4[0], PDPT[0], and the
+        // 2 MiB page that holds 4 MiB..6 MiB.
+        let pml4 = core::ptr::addr_of_mut!(crate::PML4) as *mut u64;
+        let pdpt = core::ptr::addr_of_mut!(crate::PDPT) as *mut u64;
         let pd = core::ptr::addr_of_mut!(crate::PD) as *mut u64;
-        for entry in 2..3 {
-            let value = core::ptr::read_volatile(pd.add(entry));
-            core::ptr::write_volatile(pd.add(entry), value | 0x04);
-        }
+        core::ptr::write_volatile(pml4, core::ptr::read_volatile(pml4) | 0x04);
+        core::ptr::write_volatile(pdpt, core::ptr::read_volatile(pdpt) | 0x04);
+        let entry = core::ptr::read_volatile(pd.add(2));
+        core::ptr::write_volatile(pd.add(2), entry | 0x04);
+        asm!("mov {tmp}, cr3", "mov cr3, {tmp}", tmp = out(reg) _);
 
         let code = program();
         let target = PROGRAM as *mut u8;
