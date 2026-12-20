@@ -28,9 +28,13 @@ What works today, checked on every push by `./x test`:
   identity page tables for the first 1 GiB with 2 MiB pages, and enters 64-bit long mode.
 - The kernel prints its name on the screen through the VGA text buffer and on the serial port, then
   reads a scancode from the PS/2 keyboard and reports which key it was.
+- It installs its own interrupt descriptor table, remaps the 8259 controllers, and runs a 100 Hz
+  timer and the keyboard as interrupts, idling with `hlt`.
+- A fault (the boot test triggers a breakpoint on purpose) is reported with its vector, error code
+  and instruction pointer instead of triple-faulting the machine.
 
-What is not built yet: UEFI boot, interrupts, a disk driver, a filesystem, an ELF loader, user mode,
-system calls, processes. No Linux binary has run yet.
+What is not built yet: UEFI boot, a disk driver, a filesystem, an ELF loader, user mode, system
+calls, processes. No Linux binary has run yet.
 
 ## Verify it yourself
 
@@ -39,8 +43,9 @@ system calls, processes. No Linux binary has run yet.
 ```
 
 That builds the kernel, packs it into a bootable disk image, boots the image in QEMU, waits for the
-banner on the serial port, types `z` through the QEMU monitor, and fails unless the kernel reports
-the key. The serial log and a screenshot of the screen are left in `artifacts/`.
+banner on the serial port, waits for the timer to reach 200 ticks, types `z` (the kernel must report
+the key) and `f` (the kernel must report the fault), and fails otherwise. The serial log and a
+screenshot of the screen are left in `artifacts/`.
 
 Needs `rustup` (the toolchain is pinned in `rust-toolchain.toml`) and `qemu-system-x86_64`.
 
@@ -64,7 +69,7 @@ Needs `rustup` (the toolchain is pinned in `rust-toolchain.toml`) and `qemu-syst
 ## Layout
 
 - `kernel/` — the kernel crate: the boot assembly (`src/boot.s`), the serial port, the VGA text
-  screen and the PS/2 keyboard
+  screen, the PS/2 keyboard and the interrupt table
 - `kernel/linker.ld` — the layout: boot sector at 0x7C00, second stage at 0x7E00, kernel after it
 - `scripts/mkimage.py` — turns the linked kernel into a bootable disk image
 - `scripts/boot-test.py` — boots the image in QEMU and checks what it does

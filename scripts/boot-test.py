@@ -16,6 +16,8 @@ READY = "ZANGOS-READY"
 EXPECTED_LINES = [
     "ZangOS 0.1",
     "booted from the BIOS into 64-bit long mode",
+    "IDT: loaded, 48 vectors (32 exceptions, 16 interrupts)",
+    "timer: 100 Hz, keyboard on interrupt",
     "waiting for a key on the PS/2 keyboard",
 ]
 
@@ -76,6 +78,8 @@ def main() -> int:
             missing = [line for line in EXPECTED_LINES if line not in log]
             if missing:
                 failure = f"missing from the serial log: {missing}"
+            elif not wait_for(serial_path, "TICKS: 200", 10):
+                failure = "the timer never reached 200 ticks"
             else:
                 deadline = time.time() + 10
                 while not os.path.exists(socket_path) and time.time() < deadline:
@@ -88,8 +92,12 @@ def main() -> int:
                     if not wait_for(serial_path, "KEY: z", 10):
                         failure = "the kernel did not report the key that was typed"
                     else:
-                        monitor(sock, f"screendump {screen_path}")
-                        ok = True
+                        monitor(sock, "sendkey f")
+                        if not wait_for(serial_path, "FAULT: breakpoint (vector 3", 10):
+                            failure = "the kernel did not report the fault the key asked for"
+                        else:
+                            monitor(sock, f"screendump {screen_path}")
+                            ok = True
                     monitor(sock, "quit")
     finally:
         try:
@@ -114,7 +122,7 @@ def main() -> int:
     if not ok:
         print(f"FAIL: {failure}")
         return 1
-    print("PASS: the kernel booted, printed its name, and reported the key")
+    print("PASS: the kernel booted, ticked, reported the key, and reported a fault")
     return 0
 
 

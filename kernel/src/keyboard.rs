@@ -1,18 +1,36 @@
 //! The PS/2 keyboard, polled through the i8042 controller.
 
-use crate::port::inb;
+use core::sync::atomic::{AtomicUsize, Ordering};
 
-const STATUS: u16 = 0x64;
-const DATA: u16 = 0x60;
+const QUEUE_SIZE: usize = 32;
 
-/// Returns the next scancode, if the controller has one waiting.
-pub fn poll() -> Option<u8> {
-    unsafe {
-        if inb(STATUS) & 0x01 == 0 {
-            return None;
-        }
-        Some(inb(DATA))
+static mut QUEUE: [u8; QUEUE_SIZE] = [0; QUEUE_SIZE];
+static HEAD: AtomicUsize = AtomicUsize::new(0);
+static TAIL: AtomicUsize = AtomicUsize::new(0);
+
+/// Called from the keyboard interrupt. Drops the scancode when the queue is
+/// full rather than overwriting one that has not been read.
+pub fn push(scancode: u8) {
+    let head = HEAD.load(Ordering::Relaxed);
+    let next = (head + 1) % QUEUE_SIZE;
+    if next == TAIL.load(Ordering::Acquire) {
+        return;
     }
+    unsafe {
+        QUEUE[head] = scancode;
+    }
+    HEAD.store(next, Ordering::Release);
+}
+
+/// The next scancode, if one has arrived.
+pub fn pop() -> Option<u8> {
+    let tail = TAIL.load(Ordering::Relaxed);
+    if tail == HEAD.load(Ordering::Acquire) {
+        return None;
+    }
+    let scancode = unsafe { QUEUE[tail] };
+    TAIL.store((tail + 1) % QUEUE_SIZE, Ordering::Release);
+    Some(scancode)
 }
 
 /// A readable name for the scancodes this milestone reports.
@@ -21,6 +39,45 @@ pub fn name(scancode: u8) -> Name {
 }
 
 pub struct Name(u8);
+
+impl Name {
+    /// The character this key stands for, when it is a plain letter or digit.
+    pub fn is(&self, wanted: u8) -> bool {
+        self.0 == scancode_for(wanted)
+    }
+}
+
+fn scancode_for(byte: u8) -> u8 {
+    match byte {
+        b'a' => 0x1e,
+        b'b' => 0x30,
+        b'c' => 0x2e,
+        b'd' => 0x20,
+        b'e' => 0x12,
+        b'f' => 0x21,
+        b'g' => 0x22,
+        b'h' => 0x23,
+        b'i' => 0x17,
+        b'j' => 0x24,
+        b'k' => 0x25,
+        b'l' => 0x26,
+        b'm' => 0x32,
+        b'n' => 0x31,
+        b'o' => 0x18,
+        b'p' => 0x19,
+        b'q' => 0x10,
+        b'r' => 0x13,
+        b's' => 0x1f,
+        b't' => 0x14,
+        b'u' => 0x16,
+        b'v' => 0x2f,
+        b'w' => 0x11,
+        b'x' => 0x2d,
+        b'y' => 0x15,
+        b'z' => 0x2c,
+        _ => 0,
+    }
+}
 
 impl core::fmt::Display for Name {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
