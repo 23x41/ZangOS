@@ -3,21 +3,21 @@
 
 The image is sector 0 (the 512-byte boot sector, linked at 0x7C00) followed by
 the rest of the kernel, which the boot sector loads at 0x7E00. The image is
-padded to the 60 sectors the boot sector reads.
+padded to the sectors the boot sector reads.
 """
 
 import os
 import struct
 import sys
 
-SECTORS = 100
+SECTORS = 200
 SECTOR = 512
 BASE = 0x7C00
 PT_LOAD = 1
 
 # The filesystem sits after the sectors the boot sector loads, so the kernel has
 # to read it off the disk with its own driver.
-FS_LBA = 101
+FS_LBA = 201
 FS_MAGIC = b"ZFS1"
 FILES = [
     ("hello.txt", b"hello from ZangOS\n"),

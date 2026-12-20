@@ -6,7 +6,7 @@
 
 use crate::disk;
 
-const SUPERBLOCK_LBA: u32 = 101;
+const SUPERBLOCK_LBA: u32 = 201;
 const MAGIC: &[u8; 4] = b"ZFS1";
 const NAME_SIZE: usize = 16;
 const ENTRY_SIZE: usize = 24;
