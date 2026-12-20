@@ -1,0 +1,40 @@
+name: verify
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install the pinned toolchain
+        run: rustup show
+
+      - name: Install QEMU
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends qemu-system-x86
+
+      - name: Format
+        run: ./x fmt --check
+
+      - name: Clippy
+        run: ./x clippy
+
+      - name: Boot in QEMU and read a key
+        run: ./x test
+
+      - name: Keep the serial log and the screenshot
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: boot-artifacts
+          path: artifacts/
+          if-no-files-found: warn
