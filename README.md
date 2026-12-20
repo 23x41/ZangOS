@@ -1,5 +1,7 @@
 # ZangOS
 
+[![verify](https://github.com/SrkianFardin25/ZangOS/actions/workflows/verify.yml/badge.svg)](https://github.com/SrkianFardin25/ZangOS/actions/workflows/verify.yml)
+
 ZangOS is our own operating system, written from scratch in Rust. Its compatibility target is the
 current Linux LTS line, kernel 6.18: the aim is that real Linux programs run on ZangOS, and that we
 can compare it with Linux on boot time and syscall latency instead of guessing.
@@ -19,13 +21,28 @@ can compare it with Linux on boot time and syscall latency instead of guessing.
 
 ## Status
 
-**Nothing is built yet.** This repository was created on 2026-12-20 as the starting point: it holds
-the goal, the scope and the roadmap. There is no bootloader, no kernel, no user mode and no system
-call layer here today, and no Linux binary has run on it.
+What works today, checked on every push by `./x test`:
 
-The first code commit will be M0 in [ROADMAP.md](ROADMAP.md): the toolchain, the build/run/test
-harness, CI, and a pinned ABI baseline taken from Linux 6.18 that the kernel will be written
-against.
+- The BIOS loads sector 0 at 0x7C00; that sector loads the rest of the kernel image and jumps to it.
+- The second stage opens the A20 gate, loads our own GDT, enters 32-bit protected mode, builds
+  identity page tables for the first 1 GiB with 2 MiB pages, and enters 64-bit long mode.
+- The kernel prints its name on the screen through the VGA text buffer and on the serial port, then
+  reads a scancode from the PS/2 keyboard and reports which key it was.
+
+What is not built yet: UEFI boot, interrupts, a disk driver, a filesystem, an ELF loader, user mode,
+system calls, processes. No Linux binary has run yet.
+
+## Verify it yourself
+
+```sh
+./x test
+```
+
+That builds the kernel, packs it into a bootable disk image, boots the image in QEMU, waits for the
+banner on the serial port, types `z` through the QEMU monitor, and fails unless the kernel reports
+the key. The serial log and a screenshot of the screen are left in `artifacts/`.
+
+Needs `rustup` (the toolchain is pinned in `rust-toolchain.toml`) and `qemu-system-x86_64`.
 
 ## Target
 
@@ -34,7 +51,7 @@ against.
 | Reference kernel | Linux 6.18 LTS (6.18.69 at the time of writing, per kernel.org; supported to Dec 2028) |
 | Language | Rust, `no_std` |
 | Architecture | x86-64 first. Other architectures are out of scope for now |
-| Boot | UEFI, on real hardware and in QEMU |
+| Boot | BIOS from a disk image today; UEFI on real hardware is the next boot target |
 | First proof | a statically linked Linux binary runs in ring 3 |
 
 ## Not goals, for now
@@ -44,20 +61,15 @@ against.
 - Being a Linux distribution, or shipping Linux code
 - Supporting more than one architecture
 
-## Planned layout
+## Layout
 
-None of this exists yet; it is what M0 will create.
-
-- `boot/` — the UEFI loader
-- `kernel/` — the kernel
-- `common/` — types shared by the loader and the kernel
-- `docs/` — design notes, and the ABI baseline we build against
-- `scripts/`, `x` — build, run and verify entry points
-
-## Building
-
-Nothing to build yet. Once M0 lands it will need rustup, `qemu-system-x86_64` and OVMF, and will
-use `./x build`, `./x test` and `./x run`.
+- `kernel/` — the kernel crate: the boot assembly (`src/boot.s`), the serial port, the VGA text
+  screen and the PS/2 keyboard
+- `kernel/linker.ld` — the layout: boot sector at 0x7C00, second stage at 0x7E00, kernel after it
+- `scripts/mkimage.py` — turns the linked kernel into a bootable disk image
+- `scripts/boot-test.py` — boots the image in QEMU and checks what it does
+- `x` — `build`, `image`, `run`, `test`, `fmt`, `clippy`, `clean`
+- `PROGRESS.md` — what each milestone proved and how
 
 ## License
 
