@@ -58,6 +58,8 @@ SESSIONS = [
             "probe: heap now at 6295552",
             "probe: fstat 0 size 59 mode 33188",
             "probe: mmap 8388608",
+            "probe: uname 0 Linux",
+            "probe: tid 1",
             "probe: pid 1",
             "probe: ok",
             "SYSCALL: exit(0) from ring 3",
