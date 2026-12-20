@@ -26,7 +26,7 @@ _start:
     xorw %cx, %cx
     movb $2, %cl
     xorw %dx, %dx
-    movw $100, %si
+    movw $200, %si
 1:
     testw %si, %si
     jz 3f
@@ -43,17 +43,25 @@ _start:
     jnz 2b
     jmp 5f
 4:
+    /* The offset is 16 bits: after 64 KiB of loading it wraps, so the segment
+       moves up by the same 64 KiB instead. */
     addw $512, %bx
+    testw %bx, %bx
+    jnz 6f
+    movw %es, %ax
+    addw $0x1000, %ax
+    movw %ax, %es
+6:
     incb %cl
     cmpb $64, %cl
-    jb 6f
+    jb 7f
     movb $1, %cl
     incb %dh
     cmpb $16, %dh
-    jb 6f
-    xorw %dx, %dx
+    jb 7f
+    xorb %dh, %dh
     incb %ch
-6:
+7:
     decw %si
     jmp 1b
 3:

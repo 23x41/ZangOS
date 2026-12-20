@@ -17,6 +17,7 @@ mod fs;
 mod gdt;
 mod interrupts;
 mod keyboard;
+mod paging;
 mod pic;
 mod port;
 mod process;
@@ -123,54 +124,18 @@ pub extern "C" fn kmain() -> ! {
                 // Deliberate fault, so the fault path is proven, not assumed.
                 unsafe { asm!("int3", options(nomem, nostack)) };
             }
-            if name.is(b'c') {
-                match fs::find("chain")
-                    .ok_or("no program called chain on the disk")
-                    .and_then(elf::load)
-                {
-                    Ok(entry) => {
-                        print_line(&format_args!(
-                            "ELF: loaded /chain, entry 0x{:x}, entering ring 3",
-                            entry
-                        ));
-                        usermode::enter_at(entry);
-                    }
-                    Err(reason) => print_line(&format_args!("ELF: {}", reason)),
-                }
-            }
-            if name.is(b'p') {
-                match fs::find("probe")
-                    .ok_or("no program called probe on the disk")
-                    .and_then(elf::load)
-                {
-                    Ok(entry) => {
-                        print_line(&format_args!(
-                            "ELF: loaded /probe, entry 0x{:x}, entering ring 3",
-                            entry
-                        ));
-                        usermode::enter_at(entry);
-                    }
-                    Err(reason) => print_line(&format_args!("ELF: {}", reason)),
-                }
-            }
-            if name.is(b'e') {
-                match fs::find("hello")
-                    .ok_or("no program called hello on the disk")
-                    .and_then(elf::load)
-                {
-                    Ok(entry) => {
-                        print_line(&format_args!(
-                            "ELF: loaded /hello, entry 0x{:x}, entering ring 3",
-                            entry
-                        ));
-                        usermode::enter_at(entry);
-                    }
-                    Err(reason) => print_line(&format_args!("ELF: {}", reason)),
-                }
-            }
             if name.is(b'u') {
                 print_line(&format_args!("USER: entering ring 3"));
-                usermode::enter();
+                run_builtin();
+            }
+            if name.is(b'e') {
+                run_program("hello");
+            }
+            if name.is(b'p') {
+                run_program("probe");
+            }
+            if name.is(b'c') {
+                run_program("chain");
             }
         }
 
@@ -179,6 +144,47 @@ pub extern "C" fn kmain() -> ! {
             reported = ticks / 100;
             print_line(&format_args!("TICKS: {}", reported * 100));
         }
+    }
+}
+
+/// Builds a process, loads a program from the disk into it, and runs it.
+fn run_program(name: &str) -> ! {
+    let Some(space) = paging::create() else {
+        print_line(&format_args!("MEM: no room for a process"));
+        halt();
+    };
+    match fs::find(name)
+        .ok_or("no such program on the disk")
+        .and_then(|index| elf::load(index, &space))
+    {
+        Ok(entry) => {
+            print_line(&format_args!(
+                "ELF: loaded /{} at entry 0x{:x}, entering ring 3",
+                name, entry
+            ));
+            paging::enter(&space);
+            usermode::enter_at(entry)
+        }
+        Err(reason) => {
+            print_line(&format_args!("ELF: {}", reason));
+            halt()
+        }
+    }
+}
+
+/// The program the kernel carries itself, for the simplest check.
+fn run_builtin() -> ! {
+    let Some(space) = paging::create() else {
+        print_line(&format_args!("MEM: no room for a process"));
+        halt();
+    };
+    paging::enter(&space);
+    usermode::enter(&space)
+}
+
+fn halt() -> ! {
+    loop {
+        unsafe { asm!("cli", "hlt", options(nomem, nostack)) };
     }
 }
 
