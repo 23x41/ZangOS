@@ -5,7 +5,7 @@
 //! the Linux system-call numbers, so the path a real Linux binary will take is
 //! already the path this one takes.
 
-use core::arch::asm;
+use core::arch::{asm, global_asm};
 
 /// 4 MiB: the page-directory entry that covers 4 MiB..6 MiB is marked user.
 const PROGRAM: u64 = 0x40_0000;
@@ -119,4 +119,108 @@ fn program() -> [u8; 64] {
     code[at] = 0xF4;
 
     code
+}
+
+// Linux programs do not call the kernel with `int 0x80`; they use the `syscall`
+// instruction, which needs the system-call extensions enabled and the entry
+// point and segment selectors set up in the MSRs.
+
+const EFER: u32 = 0xC000_0080;
+const STAR: u32 = 0xC000_0081;
+const LSTAR: u32 = 0xC000_0082;
+const FMASK: u32 = 0xC000_0084;
+
+global_asm!(
+    r#"
+    .section .text
+    .code64
+    .globl syscall_entry
+syscall_entry:
+    movq %rsp, SAVED_USER_RSP(%rip)
+    movq %rcx, SAVED_USER_RIP(%rip)
+    movq %r11, SAVED_USER_RFLAGS(%rip)
+    leaq __stack_top(%rip), %rsp
+    andq $-16, %rsp
+    movq %rdx, %rcx
+    movq %rsi, %rdx
+    movq %rdi, %rsi
+    movq %rax, %rdi
+    call syscall_fast
+    movq SAVED_USER_RSP(%rip), %rsp
+    movq SAVED_USER_RIP(%rip), %rcx
+    movq SAVED_USER_RFLAGS(%rip), %r11
+    sysretq
+    "#,
+    options(att_syntax)
+);
+
+extern "C" {
+    fn syscall_entry();
+}
+
+#[no_mangle]
+static mut SAVED_USER_RSP: u64 = 0;
+#[no_mangle]
+static mut SAVED_USER_RIP: u64 = 0;
+#[no_mangle]
+static mut SAVED_USER_RFLAGS: u64 = 0;
+
+/// Turns on the system-call instruction and points it at the entry stub.
+pub fn init_syscall() {
+    unsafe {
+        let efer = rdmsr(EFER);
+        wrmsr(EFER, efer | 1); // SCE: the syscall instruction is available
+                               // STAR: on entry CS = 0x18, SS = 0x20; on return CS = 0x40, SS = 0x38.
+        wrmsr(STAR, (0x30u64 << 48) | (0x18u64 << 32));
+        wrmsr(LSTAR, syscall_entry as *const () as usize as u64);
+        wrmsr(FMASK, 0x600); // clear IF and DF on entry
+    }
+}
+
+/// The system call itself. Arguments follow the Linux convention: the number in
+/// rax, then rdi, rsi, rdx.
+#[no_mangle]
+pub extern "C" fn syscall_fast(number: u64, first: u64, second: u64, third: u64) {
+    match number {
+        SYS_WRITE => {
+            let buffer = second as *const u8;
+            for index in 0..third as usize {
+                let byte = unsafe { core::ptr::read_volatile(buffer.add(index)) };
+                crate::serial::write_byte(byte);
+                crate::vga::write_byte(byte);
+            }
+        }
+        SYS_EXIT => {
+            crate::print_line(&format_args!("SYSCALL: exit({}) from ring 3", first));
+            loop {
+                unsafe {
+                    core::arch::asm!("cli", "hlt", options(nomem, nostack));
+                }
+            }
+        }
+        _ => {
+            crate::print_line(&format_args!("SYSCALL: unknown number {}", number));
+        }
+    }
+}
+
+unsafe fn rdmsr(msr: u32) -> u64 {
+    let low: u32;
+    let high: u32;
+    unsafe {
+        asm!("rdmsr", in("ecx") msr, out("eax") low, out("edx") high, options(nostack));
+    }
+    ((high as u64) << 32) | low as u64
+}
+
+unsafe fn wrmsr(msr: u32, value: u64) {
+    unsafe {
+        asm!(
+            "wrmsr",
+            in("ecx") msr,
+            in("eax") value as u32,
+            in("edx") (value >> 32) as u32,
+            options(nostack, preserves_flags)
+        );
+    }
 }
