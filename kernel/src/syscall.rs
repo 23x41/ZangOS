@@ -79,7 +79,7 @@ pub fn dispatch(number: u64, arguments: *const u64) -> u64 {
         SYS_WAIT4 => ECHILD as u64,
         SYS_LSEEK => lseek(first, second as i64, third),
         SYS_DUP2 => dup2(first, second),
-        SYS_UNAME => uname(second as *mut u8),
+        SYS_UNAME => uname(first as *mut u8),
         SYS_IOCTL => ENOTTY as u64,
         SYS_GETUID | SYS_GETGID | SYS_GETEUID | SYS_GETEGID => 0,
         SYS_GETTID | SYS_SET_TID_ADDRESS => crate::process::current(),
