@@ -141,11 +141,25 @@ syscall_entry:
     movq %r11, SAVED_USER_RFLAGS(%rip)
     leaq __stack_top(%rip), %rsp
     andq $-16, %rsp
+    /* Linux leaves every register alone except rax, rcx and r11, so the
+       program's own values have to survive the call into the kernel. */
+    pushq %rdi
+    pushq %rsi
+    pushq %rdx
+    pushq %r8
+    pushq %r9
+    pushq %r10
     movq %rdx, %rcx
     movq %rsi, %rdx
     movq %rdi, %rsi
     movq %rax, %rdi
     call syscall_fast
+    popq %r10
+    popq %r9
+    popq %r8
+    popq %rdx
+    popq %rsi
+    popq %rdi
     movq SAVED_USER_RSP(%rip), %rsp
     movq SAVED_USER_RIP(%rip), %rcx
     movq SAVED_USER_RFLAGS(%rip), %r11
