@@ -11,7 +11,7 @@ const MAGIC: &[u8; 4] = b"ZFS1";
 const NAME_SIZE: usize = 16;
 const ENTRY_SIZE: usize = 24;
 pub const MAX_FILES: usize = 20;
-const MAX_CONTENTS: usize = 8192;
+const MAX_CONTENTS: usize = 16384;
 
 #[derive(Clone, Copy)]
 pub struct File {
