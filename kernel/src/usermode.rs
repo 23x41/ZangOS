@@ -9,7 +9,11 @@ use core::arch::{asm, global_asm};
 
 /// 4 MiB: the page-directory entry that covers 4 MiB..6 MiB is marked user.
 const PROGRAM: u64 = 0x40_0000;
-const STACK_TOP: u64 = 0x5F_F000;
+/// The stack top a program starts with. It is 8 less than a 16-byte boundary
+/// because a program is entered as if it had been called: the ABI expects the
+/// return address the call would have pushed, and a compiler that aligns a
+/// local array to 16 bytes faults if the stack is not where it expects.
+const STACK_TOP: u64 = 0x5F_EFF8;
 const MESSAGE: &[u8] = b"hello from ring 3\n";
 
 pub const SYS_WRITE: u64 = 1;

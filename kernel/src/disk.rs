@@ -3,7 +3,7 @@
 //! This is the simplest way to talk to a disk: ask the controller for a sector
 //! and read 256 words out of its data port. DMA and interrupts come later.
 
-use crate::port::{inb, inw, outb};
+use crate::port::{inb, inw, outb, outw};
 
 const DATA: u16 = 0x1F0;
 const SECTOR_COUNT: u16 = 0x1F2;
@@ -19,6 +19,7 @@ const STATUS_DRQ: u8 = 0x08;
 const STATUS_BSY: u8 = 0x80;
 
 const READ_SECTORS: u8 = 0x20;
+const WRITE_SECTORS: u8 = 0x30;
 const IDENTIFY: u8 = 0xEC;
 
 pub const SECTOR_SIZE: usize = 512;
@@ -106,6 +107,38 @@ pub fn read_sector(lba: u32) -> Result<[u8; SECTOR_SIZE], &'static str> {
             sector[index * 2 + 1] = (word >> 8) as u8;
         }
         Ok(sector)
+    }
+}
+
+/// Writes one sector by logical block address.
+pub fn write_sector(lba: u32, sector: &[u8; SECTOR_SIZE]) -> Result<(), &'static str> {
+    unsafe {
+        wait_until_ready().ok_or("the drive stayed busy")?;
+        outb(DRIVE, 0xE0 | ((lba >> 24) as u8 & 0x0F));
+        delay_400ns();
+        outb(SECTOR_COUNT, 1);
+        outb(LBA_LOW, lba as u8);
+        outb(LBA_MID, (lba >> 8) as u8);
+        outb(LBA_HIGH, (lba >> 16) as u8);
+        outb(COMMAND, WRITE_SECTORS);
+
+        // The drive asks for the data before it takes it.
+        wait_until_ready().ok_or("the write never started")?;
+        if inb(STATUS) & STATUS_ERR != 0 {
+            return Err("the drive refused the write");
+        }
+        for index in 0..SECTOR_SIZE / 2 {
+            let word = sector[index * 2] as u16 | ((sector[index * 2 + 1] as u16) << 8);
+            outw(DATA, word);
+        }
+        delay_400ns();
+        wait_until_ready().ok_or("the write never finished")?;
+        if inb(STATUS) & STATUS_ERR != 0 {
+            return Err("the drive reported an error after the write");
+        }
+        outb(COMMAND, 0xE7); // FLUSH CACHE
+        wait_until_ready().ok_or("the flush never finished")?;
+        Ok(())
     }
 }
 

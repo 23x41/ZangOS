@@ -162,7 +162,7 @@ fn reset() {
 
 fn write(fd: u64, buffer: *const u8, count: usize) -> i64 {
     if fd != 1 && fd != 2 {
-        return EBADF;
+        return write_file(fd, buffer, count);
     }
     for index in 0..count {
         let byte = unsafe { core::ptr::read_volatile(buffer.add(index)) };
@@ -170,6 +170,29 @@ fn write(fd: u64, buffer: *const u8, count: usize) -> i64 {
         crate::vga::write_byte(byte);
     }
     count as i64
+}
+
+/// Writes into an open file at its offset.
+fn write_file(fd: u64, buffer: *const u8, count: usize) -> i64 {
+    let slot = fd as usize;
+    if slot >= MAX_FDS {
+        return EBADF;
+    }
+    unsafe {
+        let table = core::ptr::addr_of_mut!(FDS) as *mut OpenFile;
+        let entry = &mut *table.add(slot);
+        if !entry.open {
+            return EBADF;
+        }
+        let bytes = core::slice::from_raw_parts(buffer, count);
+        match crate::fs::write(entry.file, entry.offset, bytes) {
+            Ok(written) => {
+                entry.offset += written;
+                written as i64
+            }
+            Err(_) => EINVAL,
+        }
+    }
 }
 
 fn open(path: *const u8, length: usize) -> i64 {
