@@ -11,6 +11,10 @@ const WINDOW_SIZE: u64 = 0x60_0000; // 6 MiB of memory behind that address:
                                     // program, heap and mmap
 const PAGE: u64 = 4096;
 
+// Frames start above the kernel and are allocated 6 MiB at a time, so a
+// process window never lands inside the 4-10 MiB range the program occupies:
+// the kernel can still reach a window's memory by its physical address, which
+// is what the loader copies through.
 const FRAME_START: u64 = 0x0080_0000; // 8 MiB: the kernel ends well below this
 const FRAME_END: u64 = 0x0400_0000; // 64 MiB
 
@@ -41,7 +45,9 @@ pub fn create() -> Option<Space> {
     let pd = frames(1)?;
     let window = frames(WINDOW_SIZE / PAGE)?;
     unsafe {
-        write(pml4, pdpt | PRESENT | WRITABLE);
+        // The user bit has to be set at every level of the walk, not only on
+        // the page the program touches.
+        write(pml4, pdpt | PRESENT | WRITABLE | USER);
         write(pdpt, pd | PRESENT | WRITABLE | USER);
         for index in 0..32 {
             write(
