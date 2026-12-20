@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 """Boot the image in QEMU and check what it does.
 
-Waits for the kernel to announce itself on the serial port, types a key through
-QEMU's monitor, and checks that the kernel reports it. Also saves a screenshot
-of the screen and the full serial log for the run.
+Two sessions, because each one ends differently: one types a key and then enters
+ring 3, the other asks for a fault, which stops the machine. Each session waits
+for the kernel to announce itself, types its keys through the QEMU monitor,
+requires the expected lines on the serial port, and saves a screenshot and the
+serial log.
 """
 
 import os
@@ -13,7 +15,7 @@ import sys
 import time
 
 READY = "ZANGOS-READY"
-EXPECTED_LINES = [
+BOOT_LINES = [
     "ZangOS 0.1",
     "booted from the BIOS into 64-bit long mode",
     "IDT: loaded, 48 vectors (32 exceptions, 16 interrupts)",
@@ -21,7 +23,24 @@ EXPECTED_LINES = [
     "DISK: sector 0 read, signature 55aa at 510",
     "FS: 2 files on the disk",
     "FS: hello.txt 18 bytes: hello from ZangOS",
-    "waiting for a key on the PS/2 keyboard",
+    "GDT: own table loaded, TSS in place",
+]
+
+SESSIONS = [
+    {
+        "name": "ring3",
+        "wait": ["TICKS: 200"],
+        "keys": [("z", "KEY: z"), ("u", "USER: entering ring 3")],
+        "expect": [
+            "hello from ring 3",
+            "SYSCALL: exit(0) from ring 3",
+        ],
+    },
+    {
+        "name": "fault",
+        "keys": [("f", "KEY: f")],
+        "expect": ["FAULT: breakpoint (vector 3"],
+    },
 ]
 
 
@@ -38,22 +57,19 @@ def wait_for(path: str, needle: str, timeout: float) -> bool:
     return False
 
 
-def monitor(sock: socket.socket, command: str) -> None:
-    sock.sendall((command + "\n").encode())
-    time.sleep(0.3)
+def read(path: str) -> str:
+    try:
+        with open(path, "r", errors="replace") as handle:
+            return handle.read()
+    except FileNotFoundError:
+        return ""
 
 
-def main() -> int:
-    if len(sys.argv) not in (2, 3):
-        print("usage: boot-test.py <image> [artifacts dir]", file=sys.stderr)
-        return 2
-    image = os.path.abspath(sys.argv[1])
-    artifacts = os.path.abspath(sys.argv[2] if len(sys.argv) == 3 else "artifacts")
-    os.makedirs(artifacts, exist_ok=True)
-
-    serial_path = os.path.join(artifacts, "serial.log")
-    socket_path = os.path.join(artifacts, "monitor.sock")
-    screen_path = os.path.join(artifacts, "screen.ppm")
+def session(image: str, artifacts: str, spec: dict) -> tuple:
+    name = spec["name"]
+    serial_path = os.path.join(artifacts, f"{name}-serial.log")
+    socket_path = os.path.join(artifacts, f"{name}-monitor.sock")
+    screen_path = os.path.join(artifacts, f"{name}-screen.ppm")
     for path in (serial_path, socket_path, screen_path):
         if os.path.exists(path):
             os.remove(path)
@@ -67,22 +83,20 @@ def main() -> int:
         "-display", "none",
         "-no-reboot",
     ]
-    print("$ " + " ".join(command), flush=True)
+    print(f"[{name}] $ " + " ".join(command), flush=True)
     process = subprocess.Popen(command)
 
-    ok = False
     failure = ""
     try:
         if not wait_for(serial_path, READY, 20):
             failure = f"the kernel never printed {READY}"
         else:
-            with open(serial_path, "r", errors="replace") as handle:
-                log = handle.read()
-            missing = [line for line in EXPECTED_LINES if line not in log]
+            log = read(serial_path)
+            missing = [line for line in BOOT_LINES if line not in log]
             if missing:
                 failure = f"missing from the serial log: {missing}"
-            elif not wait_for(serial_path, "TICKS: 200", 10):
-                failure = "the timer never reached 200 ticks"
+            elif not all(wait_for(serial_path, line, 15) for line in spec.get("wait", [])):
+                failure = "the timer never reached its mark before the keys were typed"
             else:
                 deadline = time.time() + 10
                 while not os.path.exists(socket_path) and time.time() < deadline:
@@ -91,17 +105,20 @@ def main() -> int:
                     sock.connect(socket_path)
                     sock.settimeout(5)
                     time.sleep(0.3)
-                    monitor(sock, "sendkey z")
-                    if not wait_for(serial_path, "KEY: z", 10):
-                        failure = "the kernel did not report the key that was typed"
-                    else:
-                        monitor(sock, "sendkey f")
-                        if not wait_for(serial_path, "FAULT: breakpoint (vector 3", 10):
-                            failure = "the kernel did not report the fault the key asked for"
-                        else:
-                            monitor(sock, f"screendump {screen_path}")
-                            ok = True
-                    monitor(sock, "quit")
+                    for key, expected in spec["keys"]:
+                        sock.sendall((f"sendkey {key}\n").encode())
+                        time.sleep(0.3)
+                        if not wait_for(serial_path, expected, 10):
+                            failure = f"the kernel never reported {expected!r}"
+                            break
+                    if not failure:
+                        for line in spec["expect"]:
+                            if not wait_for(serial_path, line, 15):
+                                failure = f"missing from the serial log: {line!r}"
+                                break
+                    sock.sendall((f"screendump {screen_path}\n").encode())
+                    time.sleep(0.5)
+                    sock.sendall(b"quit\n")
     finally:
         try:
             process.wait(timeout=10)
@@ -109,24 +126,31 @@ def main() -> int:
             process.kill()
             process.wait()
 
-    with open(serial_path, "r", errors="replace") as handle:
-        log = handle.read()
-    print("--- serial log ---")
-    print(log.rstrip())
-    print("--- end of serial log ---")
-
+    print(f"[{name}] --- serial log ---")
+    print(read(serial_path).rstrip())
+    print(f"[{name}] --- end of serial log ---")
     if os.path.exists(screen_path):
-        with open(screen_path, "rb") as handle:
-            screen = handle.read()
-        print(f"screenshot: {screen_path} ({len(screen)} bytes)")
-    else:
-        print("no screenshot was taken")
+        print(f"[{name}] screenshot: {screen_path}")
+    return (not failure), failure
 
-    if not ok:
-        print(f"FAIL: {failure}")
-        return 1
-    print("PASS: the kernel booted, ticked, reported the key, and reported a fault")
-    return 0
+
+def main() -> int:
+    if len(sys.argv) not in (2, 3):
+        print("usage: boot-test.py <image> [artifacts dir]", file=sys.stderr)
+        return 2
+    image = os.path.abspath(sys.argv[1])
+    artifacts = os.path.abspath(sys.argv[2] if len(sys.argv) == 3 else "artifacts")
+    os.makedirs(artifacts, exist_ok=True)
+
+    failed = False
+    for spec in SESSIONS:
+        ok, failure = session(image, artifacts, spec)
+        if not ok:
+            failed = True
+            print(f"FAIL [{spec['name']}]: {failure}")
+        else:
+            print(f"PASS [{spec['name']}]")
+    return 1 if failed else 0
 
 
 if __name__ == "__main__":

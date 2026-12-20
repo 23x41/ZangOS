@@ -34,7 +34,7 @@ pub fn write_str(s: &str) {
     }
 }
 
-fn write_byte(byte: u8) {
+pub fn write_byte(byte: u8) {
     if byte == b'\n' {
         newline();
         return;
