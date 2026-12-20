@@ -121,27 +121,55 @@ syscall_entry:
     movq %r11, SAVED_USER_RFLAGS(%rip)
     leaq __stack_top(%rip), %rsp
     andq $-16, %rsp
-    /* Linux leaves every register alone except rax, rcx and r11, so the
-       program's own values have to survive the call into the kernel. The six
-       argument registers are also the argument array the kernel reads. */
+    /* The whole register set goes on the stack in the layout of the context
+       the kernel keeps per process, so a fork can copy it and a wait can hand
+       it back. The program's own values have to survive the call: Linux leaves
+       every register alone except rax, rcx and r11. */
+    pushq %r11
+    pushq SAVED_USER_RSP(%rip)
+    pushq %rcx
+    pushq %r15
+    pushq %r14
+    pushq %r13
+    pushq %r12
+    pushq %r11
+    pushq %r10
     pushq %r9
     pushq %r8
-    pushq %r10
-    pushq %rdx
-    pushq %rsi
+    pushq %rbp
     pushq %rdi
+    pushq %rsi
+    pushq %rdx
+    pushq %rcx
+    pushq %rbx
+    pushq %rax
     movq %rsp, %rsi
     movq %rax, %rdi
     call syscall_fast
-    popq %rdi
-    popq %rsi
-    popq %rdx
-    popq %r10
-    popq %r8
-    popq %r9
-    movq SAVED_USER_RSP(%rip), %rsp
-    movq SAVED_USER_RIP(%rip), %rcx
-    movq SAVED_USER_RFLAGS(%rip), %r11
+    ud2
+
+    /* Back to a program, with the registers the kernel kept for it. The
+       argument is a pointer to its context. */
+    .globl resume_user
+resume_user:
+    pushq 128(%rdi)
+    movq %rdi, %rax
+    movq 120(%rax), %rcx
+    movq 136(%rax), %r11
+    movq 8(%rax), %rbx
+    movq 24(%rax), %rdx
+    movq 32(%rax), %rsi
+    movq 48(%rax), %rbp
+    movq 56(%rax), %r8
+    movq 64(%rax), %r9
+    movq 72(%rax), %r10
+    movq 88(%rax), %r12
+    movq 96(%rax), %r13
+    movq 104(%rax), %r14
+    movq 112(%rax), %r15
+    movq 40(%rax), %rdi
+    movq 0(%rax), %rax
+    popq %rsp
     sysretq
     "#,
     options(att_syntax)
@@ -149,6 +177,7 @@ syscall_entry:
 
 extern "C" {
     fn syscall_entry();
+    fn resume_user(context: *const crate::process::Context) -> !;
 }
 
 #[no_mangle]
@@ -171,10 +200,21 @@ pub fn init_syscall() {
 }
 
 /// The system call itself. Arguments follow the Linux convention: the number in
-/// rax, then rdi, rsi, rdx.
+/// rax, then rdi, rsi, rdx. The context is the program's saved registers; the
+/// result goes back in its rax, and the program is resumed with them.
 #[no_mangle]
-pub extern "C" fn syscall_fast(number: u64, arguments: *const u64) -> u64 {
-    crate::syscall::dispatch(number, arguments)
+pub extern "C" fn syscall_fast(number: u64, context: *mut crate::process::Context) {
+    let context = unsafe { &mut *context };
+    let result = crate::syscall::dispatch(number, context);
+    context.rax = result;
+    crate::process::save(context);
+    resume(context)
+}
+
+/// Continues a program where the kernel left it, in whatever space the caller
+/// has already switched to.
+pub fn resume(context: &crate::process::Context) -> ! {
+    unsafe { resume_user(context) }
 }
 
 unsafe fn rdmsr(msr: u32) -> u64 {

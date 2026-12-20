@@ -27,6 +27,7 @@ pub const SYS_SET_ROBUST_LIST: u64 = 273;
 pub const SYS_EXIT_GROUP: u64 = 231;
 pub const SYS_BRK: u64 = 12;
 pub const SYS_GETPID: u64 = 39;
+pub const SYS_FORK: u64 = 57;
 pub const SYS_EXECVE: u64 = 59;
 pub const SYS_EXIT: u64 = 60;
 pub const SYS_WAIT4: u64 = 61;
@@ -34,6 +35,7 @@ pub const SYS_WAIT4: u64 = 61;
 const ENOENT: i64 = -2;
 const EBADF: i64 = -9;
 const ENOMEM: i64 = -12;
+const EAGAIN: i64 = -11;
 const EINVAL: i64 = -22;
 const ECHILD: i64 = -10;
 const ENOTTY: i64 = -25;
@@ -60,12 +62,12 @@ const HEAP_START: u64 = 0x60_0000;
 const HEAP_END: u64 = 0x80_0000;
 static mut HEAP_TOP: u64 = HEAP_START;
 
-/// Handles one call. `arguments` points at the six argument registers, in the
-/// Linux order: rdi, rsi, rdx, r10, r8, r9.
-pub fn dispatch(number: u64, arguments: *const u64) -> u64 {
-    let first = unsafe { core::ptr::read_volatile(arguments) };
-    let second = unsafe { core::ptr::read_volatile(arguments.add(1)) };
-    let third = unsafe { core::ptr::read_volatile(arguments.add(2)) };
+/// Handles one call. The arguments are the program's registers, in the Linux
+/// order: rdi, rsi, rdx, r10, r8, r9.
+pub fn dispatch(number: u64, context: &mut crate::process::Context) -> u64 {
+    let first = context.rdi;
+    let second = context.rsi;
+    let third = context.rdx;
     match number {
         SYS_WRITE => write(first, second as *const u8, third as usize) as u64,
         SYS_READ => read(first, second as *mut u8, third as usize) as u64,
@@ -76,7 +78,25 @@ pub fn dispatch(number: u64, arguments: *const u64) -> u64 {
         SYS_BRK => brk(first),
         SYS_GETPID => crate::process::current(),
         SYS_EXECVE => execve(first as *const u8, third as usize),
-        SYS_WAIT4 => ECHILD as u64,
+        SYS_WAIT4 => {
+            let pid = crate::process::wait(context, first as i64, second);
+            if pid == crate::process::NO_CHILD {
+                ECHILD as u64
+            } else {
+                pid
+            }
+        }
+        SYS_FORK => match crate::process::fork(context) {
+            Ok(pid) => {
+                crate::print_line(&format_args!(
+                    "FORK: {} forked {}",
+                    crate::process::current(),
+                    pid
+                ));
+                pid
+            }
+            Err(()) => EAGAIN as u64,
+        },
         SYS_LSEEK => lseek(first, second as i64, third),
         SYS_DUP2 => dup2(first, second),
         SYS_UNAME => uname(first as *mut u8),
@@ -85,22 +105,12 @@ pub fn dispatch(number: u64, arguments: *const u64) -> u64 {
         SYS_GETTID | SYS_SET_TID_ADDRESS => crate::process::current(),
         SYS_RT_SIGACTION | SYS_RT_SIGPROCMASK | SYS_ARCH_PRCTL | SYS_SET_ROBUST_LIST => 0,
         SYS_EXIT_GROUP => {
-            crate::process::exit(first as i64);
             crate::print_line(&format_args!("SYSCALL: exit_group({}) from ring 3", first));
-            loop {
-                unsafe {
-                    core::arch::asm!("cli", "hlt", options(nomem, nostack));
-                }
-            }
+            crate::process::exit(first as i64)
         }
         SYS_EXIT => {
-            crate::process::exit(first as i64);
             crate::print_line(&format_args!("SYSCALL: exit({}) from ring 3", first));
-            loop {
-                unsafe {
-                    core::arch::asm!("cli", "hlt", options(nomem, nostack));
-                }
-            }
+            crate::process::exit(first as i64)
         }
         _ => {
             crate::print_line(&format_args!("SYSCALL: unknown number {}", number));
@@ -125,7 +135,7 @@ fn execve(path: *const u8, length: usize) -> u64 {
         crate::print_line(&format_args!("EXEC: no program called {}", name));
         return ENOENT as u64;
     };
-    match crate::elf::load(index, crate::paging::current()) {
+    match crate::elf::load(index, &crate::process::space()) {
         Ok(entry) => {
             reset();
             crate::print_line(&format_args!("EXEC: {} at entry 0x{:x}", name, entry));

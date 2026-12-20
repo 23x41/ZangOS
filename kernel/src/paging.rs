@@ -7,8 +7,9 @@
 //! think they live at 4 MiB.
 
 pub const WINDOW: u64 = 0x40_0000; // where a program is linked
-const WINDOW_SIZE: u64 = 0x60_0000; // 6 MiB of memory behind that address:
-                                    // program, heap and mmap
+pub const WINDOW_BYTES: u64 = 0x60_0000;
+const WINDOW_SIZE: u64 = WINDOW_BYTES; // 6 MiB of memory behind that address:
+                                       // program, heap and mmap
 const PAGE: u64 = 4096;
 
 // Frames start above the kernel and are allocated 6 MiB at a time, so a
@@ -25,16 +26,10 @@ const LARGE: u64 = 0x80;
 
 static mut NEXT_FRAME: u64 = FRAME_START;
 
+#[derive(Clone, Copy)]
 pub struct Space {
     pub pml4: u64,
     pub window: u64,
-}
-
-/// The space the machine is running in, so a system call can load into it.
-static mut CURRENT: Space = Space { pml4: 0, window: 0 };
-
-pub fn current() -> &'static Space {
-    unsafe { &*core::ptr::addr_of!(CURRENT) }
 }
 
 /// Builds an address space: the kernel mapped straight through, and one window
@@ -71,13 +66,6 @@ pub fn create() -> Option<Space> {
 /// Switches the machine to an address space.
 pub fn enter(space: &Space) {
     unsafe {
-        core::ptr::write(
-            core::ptr::addr_of_mut!(CURRENT),
-            Space {
-                pml4: space.pml4,
-                window: space.window,
-            },
-        );
         core::arch::asm!("mov cr3, {0}", in(reg) space.pml4, options(nostack, preserves_flags));
     }
 }
