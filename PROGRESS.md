@@ -3,6 +3,38 @@
 Each entry says what was proven and the command that proves it. Anything not listed here does not
 work yet.
 
+## 2026-12-21 — M3b, fork and wait
+
+A program can copy itself and wait for the copy.
+
+- The system-call entry stub now saves the whole register set in the layout the kernel keeps per
+  process, and `resume_user` puts it back. `fork` (57) builds a new address space, copies the
+  caller's 6 MiB window into it, copies the registers, and returns the new pid in the parent and
+  zero in the child.
+- `wait4` (61) writes the child's status into the parent's memory and returns its pid. The kernel
+  switches between them: the parent gives the machine up in `wait4`, and the child gives it back
+  when it exits. This is cooperative switching, not a scheduler yet.
+
+Proven by: `./x test` (the `fork` session types `k` and requires `FORK: 1 forked 2`,
+`child: running`, `SYSCALL: exit(7) from ring 3` and `parent: child exited with 7`).
+
+Not built yet: preemption, `execve` in the child, per-process open files and heap.
+
+## 2026-12-21 — M3a, an address space per process
+
+Each process has its own page tables, so a program can run at the address it was linked at without
+owning that address in the kernel.
+
+- The kernel keeps the first 64 MiB mapped straight through. A process gets a 6 MiB window mapped
+  at 0x400000, covering the program, its heap and its mmap region, so two programs can both think
+  they live at 4 MiB.
+- The ELF loader copies segments into the window's physical memory, and `execve` loads into the
+  space the machine is already running in.
+- The boot sector loads 200 sectors now and the filesystem starts at LBA 201, so the kernel has
+  room to grow instead of being silently truncated.
+
+Proven by: `./x test` (ring3, elf, syscalls, exec and fault sessions).
+
 ## 2026-12-20 — M0, foundation
 
 The Rust workspace, the `x` runner, the CI workflow and the boot test are in place.

@@ -103,7 +103,6 @@ pub extern "C" fn kmain() -> ! {
     let stack_top = core::ptr::addr_of!(__stack_top) as u64;
     gdt::init(stack_top);
     usermode::init_syscall();
-    process::start();
     print_line(&format_args!("GDT: own table loaded, TSS in place"));
     serial::write_str("ZANGOS-READY\n");
 
@@ -137,6 +136,9 @@ pub extern "C" fn kmain() -> ! {
             if name.is(b'c') {
                 run_program("chain");
             }
+            if name.is(b'k') {
+                run_program("forker");
+            }
         }
 
         let ticks = timer::ticks();
@@ -162,6 +164,7 @@ fn run_program(name: &str) -> ! {
                 "ELF: loaded /{} at entry 0x{:x}, entering ring 3",
                 name, entry
             ));
+            process::start(space);
             paging::enter(&space);
             usermode::enter_at(entry)
         }
@@ -178,6 +181,7 @@ fn run_builtin() -> ! {
         print_line(&format_args!("MEM: no room for a process"));
         halt();
     };
+    process::start(space);
     paging::enter(&space);
     usermode::enter(&space)
 }

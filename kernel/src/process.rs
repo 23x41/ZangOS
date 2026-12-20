@@ -1,47 +1,259 @@
 //! The process table.
 //!
-//! There is one process for now: the program the kernel starts. A table with
-//! one entry is still a table, and it is where the exit status lives so that a
-//! parent can ask for it once there is more than one process.
+//! One slot per process: its address space, the registers it comes back to,
+//! and how it ended. The kernel itself is not a process. Switching is
+//! cooperative for now: a parent gives the machine up in wait4, and a child
+//! gives it back when it exits.
 
-pub struct Process {
-    pub pid: u64,
-    pub running: bool,
-    pub status: i64,
+use crate::paging::{self, Space};
+
+/// The registers a program comes back to. The layout matches the frame the
+/// system-call entry stub builds and the one `resume_user` reads, so the
+/// offsets in the assembly are the fields below in order.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct Context {
+    pub rax: u64,
+    pub rbx: u64,
+    pub rcx: u64,
+    pub rdx: u64,
+    pub rsi: u64,
+    pub rdi: u64,
+    pub rbp: u64,
+    pub r8: u64,
+    pub r9: u64,
+    pub r10: u64,
+    pub r11: u64,
+    pub r12: u64,
+    pub r13: u64,
+    pub r14: u64,
+    pub r15: u64,
+    pub rip: u64,
+    pub rsp: u64,
+    pub rflags: u64,
+}
+
+const NO_CONTEXT: Context = Context {
+    rax: 0,
+    rbx: 0,
+    rcx: 0,
+    rdx: 0,
+    rsi: 0,
+    rdi: 0,
+    rbp: 0,
+    r8: 0,
+    r9: 0,
+    r10: 0,
+    r11: 0,
+    r12: 0,
+    r13: 0,
+    r14: 0,
+    r15: 0,
+    rip: 0,
+    rsp: 0,
+    rflags: 0,
+};
+
+#[derive(Clone, Copy)]
+struct Process {
+    used: bool,
+    pid: u64,
+    parent: u64,
+    exited: bool,
+    status: i64,
+    waiting: bool,
+    waiting_on: u64,
+    status_at: u64,
+    space: Space,
+    context: Context,
 }
 
 const EMPTY: Process = Process {
+    used: false,
     pid: 0,
-    running: false,
+    parent: 0,
+    exited: false,
     status: 0,
+    waiting: false,
+    waiting_on: 0,
+    status_at: 0,
+    space: Space { pml4: 0, window: 0 },
+    context: NO_CONTEXT,
 };
 
-static mut TABLE: [Process; 4] = [EMPTY; 4];
-static mut CURRENT: usize = 0;
+const MAX: usize = 4;
 
-/// Starts the first process. The kernel itself is not a process.
-pub fn start() {
+static mut TABLE: [Process; MAX] = [EMPTY; MAX];
+static mut CURRENT: usize = 0;
+static mut NEXT_PID: u64 = 2;
+
+/// Returns the pid wait4 gives back when there is nothing to wait for.
+pub const NO_CHILD: u64 = u64::MAX;
+
+fn entry(index: usize) -> *mut Process {
+    unsafe { (core::ptr::addr_of_mut!(TABLE) as *mut Process).add(index) }
+}
+
+fn running() -> usize {
+    unsafe { CURRENT }
+}
+
+/// The running process's address space.
+pub fn space() -> Space {
+    unsafe { (*entry(running())).space }
+}
+
+/// Records where the running program was, so the kernel can bring it back.
+pub fn save(context: &Context) {
     unsafe {
-        let table = core::ptr::addr_of_mut!(TABLE) as *mut Process;
-        table.write(Process {
+        (*entry(running())).context = *context;
+    }
+}
+
+/// Puts the first process in the table, in the space it was given.
+pub fn start(space: Space) {
+    unsafe {
+        entry(0).write(Process {
+            used: true,
             pid: 1,
-            running: true,
-            status: 0,
+            parent: 0,
+            space,
+            ..EMPTY
         });
-        core::ptr::write(core::ptr::addr_of_mut!(CURRENT), 0);
+        CURRENT = 0;
+        NEXT_PID = 2;
     }
 }
 
 pub fn current() -> u64 {
-    unsafe { (*core::ptr::addr_of!(TABLE))[0].pid }
+    unsafe { (*entry(running())).pid }
 }
 
-/// Records how the current process ended.
-pub fn exit(status: i64) {
+/// Copies a process: a new address space with the same memory in it, and the
+/// same registers, except that the copy returns zero.
+pub fn fork(context: &Context) -> Result<u64, ()> {
+    let parent = unsafe { *entry(running()) };
+    let mut slot = MAX;
+    for index in 1..MAX {
+        if !unsafe { (*entry(index)).used } {
+            slot = index;
+            break;
+        }
+    }
+    if slot == MAX {
+        return Err(());
+    }
+    let space = paging::create().ok_or(())?;
+    copy_window(parent.space.window, space.window);
+    let mut child_context = *context;
+    child_context.rax = 0;
+    let pid = unsafe { NEXT_PID };
     unsafe {
-        let table = core::ptr::addr_of_mut!(TABLE) as *mut Process;
-        let entry = &mut *table.add(0);
-        entry.running = false;
-        entry.status = status;
+        entry(slot).write(Process {
+            used: true,
+            pid,
+            parent: parent.pid,
+            space,
+            context: child_context,
+            ..EMPTY
+        });
+        NEXT_PID += 1;
+    }
+    Ok(pid)
+}
+
+/// Waits for a child: `wanted` is its pid, or anything at or below zero for
+/// any child. If the child has already ended, its status is written to
+/// `status_at` and its pid comes back. If it has not run yet, the kernel gives
+/// it the machine and this call does not return here.
+pub fn wait(context: &Context, wanted: i64, status_at: u64) -> u64 {
+    let me = current();
+    let mut found = None;
+    for index in 0..MAX {
+        let process = unsafe { *entry(index) };
+        if !process.used || process.parent != me {
+            continue;
+        }
+        if wanted > 0 && process.pid as i64 != wanted {
+            continue;
+        }
+        if process.exited {
+            found = Some(index);
+            break;
+        }
+        found.get_or_insert(index);
+    }
+    let Some(index) = found else {
+        return NO_CHILD;
+    };
+    let child = unsafe { *entry(index) };
+    if child.exited {
+        unsafe {
+            let parent = entry(running());
+            (*parent).waiting = false;
+            core::ptr::write_volatile(status_at as *mut i32, encode(child.status));
+            entry(index).write(EMPTY);
+        }
+        return child.pid;
+    }
+    unsafe {
+        let parent = entry(running());
+        (*parent).waiting = true;
+        (*parent).waiting_on = child.pid;
+        (*parent).status_at = status_at;
+        (*parent).context = *context;
+        CURRENT = index;
+        paging::enter(&child.space);
+    }
+    crate::usermode::resume(&child.context)
+}
+
+/// Ends the running process. A parent waiting for it gets the machine back
+/// with this process's pid as the result of its wait.
+pub fn exit(status: i64) -> ! {
+    let index = running();
+    let me = unsafe { *entry(index) };
+    unsafe {
+        (*entry(index)).exited = true;
+        (*entry(index)).status = status;
+    }
+    for other in 0..MAX {
+        let parent = unsafe { *entry(other) };
+        if !parent.used || parent.pid != me.parent || !parent.waiting {
+            continue;
+        }
+        if parent.waiting_on != me.pid {
+            continue;
+        }
+        unsafe {
+            let at = paging::physical(&parent.space, parent.status_at);
+            core::ptr::write_volatile(at as *mut i32, encode(status));
+            let back = entry(other);
+            (*back).waiting = false;
+            (*back).context.rax = me.pid;
+            CURRENT = other;
+            paging::enter(&parent.space);
+        }
+        crate::usermode::resume(&unsafe { (*entry(other)).context })
+    }
+    loop {
+        unsafe {
+            core::arch::asm!("cli", "hlt", options(nomem, nostack));
+        }
+    }
+}
+
+/// The status a parent reads, in the shape Linux uses: the exit code in the
+/// second byte.
+fn encode(status: i64) -> i32 {
+    ((status as i32) & 0xff) << 8
+}
+
+fn copy_window(from: u64, to: u64) {
+    let mut at = 0;
+    while at < paging::WINDOW_BYTES {
+        let value = unsafe { core::ptr::read_volatile((from + at) as *const u64) };
+        unsafe { core::ptr::write_volatile((to + at) as *mut u64, value) };
+        at += 8;
     }
 }
