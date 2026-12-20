@@ -125,7 +125,7 @@ fn execve(path: *const u8, length: usize) -> u64 {
         crate::print_line(&format_args!("EXEC: no program called {}", name));
         return ENOENT as u64;
     };
-    match crate::elf::load(index) {
+    match crate::elf::load(index, crate::paging::current()) {
         Ok(entry) => {
             reset();
             crate::print_line(&format_args!("EXEC: {} at entry 0x{:x}", name, entry));

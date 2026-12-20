@@ -9,7 +9,8 @@ use crate::fs;
 const PT_LOAD: u32 = 1;
 const ET_EXEC: u16 = 2;
 
-pub fn load(index: usize) -> Result<u64, &'static str> {
+/// Loads a program into a process's window and returns its entry point.
+pub fn load(index: usize, space: &crate::paging::Space) -> Result<u64, &'static str> {
     let file = fs::get(index).ok_or("no such file")?;
     let image = fs::read_all(file)?;
     if image.len() < 64 || &image[0..4] != b"\x7fELF" || image[4] != 2 {
@@ -38,8 +39,14 @@ pub fn load(index: usize) -> Result<u64, &'static str> {
         if offset + file_size > image.len() || memory_size < file_size {
             return Err("a segment runs past the file");
         }
+        if address < crate::paging::WINDOW {
+            // The first segment is the ELF headers, which the program does not
+            // need once it is running.
+            continue;
+        }
+        let physical = crate::paging::physical(space, address);
         unsafe {
-            let target = address as *mut u8;
+            let target = physical as *mut u8;
             core::ptr::copy_nonoverlapping(
                 image[offset..offset + file_size].as_ptr(),
                 target,
