@@ -17,6 +17,20 @@ jobs:
       - name: Install the pinned toolchain
         run: rustup show
 
+      # The registry, the toolchain and the build output change far less often
+      # than the source, so a run after the first one starts warm.
+      - name: Restore the cargo and toolchain caches
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            ~/.rustup/toolchains
+            target
+          key: ${{ runner.os }}-cargo-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
+          restore-keys: |
+            ${{ runner.os }}-cargo-
+
       - name: Install QEMU
         run: |
           sudo apt-get update
