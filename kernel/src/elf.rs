@@ -20,8 +20,8 @@ pub fn load(index: usize) -> Result<u64, &'static str> {
     }
     let entry = double(image, 24);
     let table = double(image, 32) as usize;
-    let entry_size = word(image, 54) as usize;
-    let count = word(image, 56) as usize;
+    let entry_size = half(image, 54) as usize;
+    let count = half(image, 56) as usize;
 
     for index in 0..count {
         let base = table + index * entry_size;
@@ -51,6 +51,10 @@ pub fn load(index: usize) -> Result<u64, &'static str> {
         }
     }
     Ok(entry)
+}
+
+fn half(image: &[u8], at: usize) -> u16 {
+    u16::from_le_bytes([image[at], image[at + 1]])
 }
 
 fn word(image: &[u8], at: usize) -> u32 {
