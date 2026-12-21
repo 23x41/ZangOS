@@ -13,6 +13,10 @@ const NAME_SIZE: usize = 16;
 const ENTRY_SIZE: usize = 32;
 /// The parent of an entry at the top of the tree.
 const ROOT: u32 = u32::MAX;
+/// The root itself has no entry of its own; a path that names only the root
+/// resolves to this, and a directory listing reads it as the top.
+pub const ROOT_INDEX: usize = usize::MAX;
+pub const ROOT_ID: u32 = ROOT;
 /// A directory entry's kind; a file is 0.
 const KIND_DIRECTORY: u32 = 1;
 pub const MAX_FILES: usize = 20;
@@ -119,7 +123,7 @@ pub fn resolve(path: &str) -> Option<usize> {
         parent = index as u32;
         found = Some(index);
     }
-    found
+    Some(found.unwrap_or(ROOT_INDEX))
 }
 
 /// Finds a name in one directory.

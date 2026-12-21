@@ -211,18 +211,23 @@ fn getdents64(fd: u64, buffer: *mut u8, count: usize) -> i64 {
         if !entry.open {
             return EBADF;
         }
-        let Some(directory) = fs::get(entry.file) else {
-            return EBADF;
+        let parent = if entry.file == fs::ROOT_INDEX {
+            fs::ROOT_ID
+        } else {
+            let Some(directory) = fs::get(entry.file) else {
+                return EBADF;
+            };
+            if !directory.is_dir() {
+                return ENOTDIR;
+            }
+            entry.file as u32
         };
-        if !directory.is_dir() {
-            return ENOTDIR;
-        }
         let mut written = 0;
         let mut at = entry.offset;
         while at < fs::count() {
             let index = at;
             let Some(child) = fs::get(index) else { break };
-            if child.parent != entry.file as u32 {
+            if child.parent != parent {
                 at += 1;
                 continue;
             }
