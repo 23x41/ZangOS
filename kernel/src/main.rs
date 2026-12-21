@@ -175,10 +175,7 @@ pub extern "C" fn kmain() -> ! {
                 run_program_with("busybox", &["busybox", "cat", "/docs/readme.txt"]);
             }
             if name.is(b'n') {
-                run_program_with(
-                    "busybox",
-                    &["busybox", "sh", "-c", "ls /docs"],
-                );
+                run_program_with("busybox", &["busybox", "sh", "-c", "ls /docs"]);
             }
         }
 
