@@ -1,4 +1,8 @@
-//! A 64-bit ELF loader.
+//! The ELF loader.
+//!
+//! Which kind of ELF file this kernel can run - how wide its pointers are and
+//! which class the header has to say - is a property of the machine, so the
+//! loader asks the arch layer rather than assuming one.
 //!
 //! The kernel reads the file off the disk, copies each loadable segment to the
 //! address the program was linked at, and returns the entry point. The segments
@@ -20,8 +24,11 @@ pub struct Loaded {
 pub fn load(index: usize, space: &crate::arch::paging::Space) -> Result<Loaded, &'static str> {
     let file = fs::get(index).ok_or("no such file")?;
     let image = fs::read_all(file)?;
-    if image.len() < 64 || &image[0..4] != b"\x7fELF" || image[4] != 2 {
-        return Err("not a 64-bit ELF file");
+    if image.len() < 64 || &image[0..4] != b"\x7fELF" {
+        return Err("not an ELF file");
+    }
+    if image[4] != crate::arch::ELF_CLASS {
+        return Err("this kernel cannot run that kind of ELF file");
     }
     if word(image, 16) as u16 != ET_EXEC {
         return Err("not a static executable");
@@ -30,6 +37,11 @@ pub fn load(index: usize, space: &crate::arch::paging::Space) -> Result<Loaded, 
     let table = double(image, 32) as usize;
     let mut phdr = crate::arch::paging::WINDOW + table as u64;
     let entry_size = half(image, 54) as usize;
+    // A program header is seven words on this machine, and a file that says
+    // anything smaller is not one this loader can walk.
+    if entry_size < crate::arch::POINTER_BYTES * 7 {
+        return Err("the program header table is too small for this machine");
+    }
     let count = half(image, 56) as usize;
 
     for index in 0..count {

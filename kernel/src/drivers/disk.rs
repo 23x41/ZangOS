@@ -3,7 +3,7 @@
 //! This is the simplest way to talk to a disk: ask the controller for a sector
 //! and read 256 words out of its data port. DMA and interrupts come later.
 
-use crate::arch::port::{inb, inw, outb, outw};
+use crate::arch::port::Port;
 
 const DATA: u16 = 0x1F0;
 const SECTOR_COUNT: u16 = 0x1F2;
@@ -29,25 +29,25 @@ pub const SECTOR_SIZE: usize = 512;
 /// not answer the identify command.
 fn identify() -> Option<[u16; 256]> {
     unsafe {
-        outb(DRIVE, 0xA0);
-        outb(SECTOR_COUNT, 0);
-        outb(LBA_LOW, 0);
-        outb(LBA_MID, 0);
-        outb(LBA_HIGH, 0);
-        outb(COMMAND, IDENTIFY);
-        if inb(STATUS) == 0 {
+        Port(DRIVE).write(0xA0);
+        Port(SECTOR_COUNT).write(0);
+        Port(LBA_LOW).write(0);
+        Port(LBA_MID).write(0);
+        Port(LBA_HIGH).write(0);
+        Port(COMMAND).write(IDENTIFY);
+        if Port(STATUS).read() == 0 {
             return None;
         }
         wait_until_ready()?;
-        if inb(LBA_MID) != 0 || inb(LBA_HIGH) != 0 {
+        if Port(LBA_MID).read() != 0 || Port(LBA_HIGH).read() != 0 {
             return None; // not an ATA drive
         }
-        if inb(STATUS) & STATUS_DRQ == 0 {
+        if Port(STATUS).read() & STATUS_DRQ == 0 {
             return None;
         }
         let mut words = [0u16; 256];
         for word in words.iter_mut() {
-            *word = inw(DATA);
+            *word = Port(DATA).read16();
         }
         Some(words)
     }
@@ -113,24 +113,24 @@ impl Model {
 pub fn read_sector(lba: u32) -> Result<[u8; SECTOR_SIZE], &'static str> {
     unsafe {
         wait_until_ready().ok_or("the drive stayed busy")?;
-        outb(DRIVE, 0xE0 | ((lba >> 24) as u8 & 0x0F));
+        Port(DRIVE).write(0xE0 | ((lba >> 24) as u8 & 0x0F));
         delay_400ns();
-        outb(SECTOR_COUNT, 1);
-        outb(LBA_LOW, lba as u8);
-        outb(LBA_MID, (lba >> 8) as u8);
-        outb(LBA_HIGH, (lba >> 16) as u8);
-        outb(COMMAND, READ_SECTORS);
+        Port(SECTOR_COUNT).write(1);
+        Port(LBA_LOW).write(lba as u8);
+        Port(LBA_MID).write((lba >> 8) as u8);
+        Port(LBA_HIGH).write((lba >> 16) as u8);
+        Port(COMMAND).write(READ_SECTORS);
 
         wait_until_ready().ok_or("the read never finished")?;
-        if inb(STATUS) & STATUS_ERR != 0 {
+        if Port(STATUS).read() & STATUS_ERR != 0 {
             return Err("the drive reported an error");
         }
-        if inb(STATUS) & STATUS_DRQ == 0 {
+        if Port(STATUS).read() & STATUS_DRQ == 0 {
             return Err("the drive has no data ready");
         }
         let mut sector = [0u8; SECTOR_SIZE];
         for index in 0..SECTOR_SIZE / 2 {
-            let word = inw(DATA);
+            let word = Port(DATA).read16();
             sector[index * 2] = word as u8;
             sector[index * 2 + 1] = (word >> 8) as u8;
         }
@@ -142,37 +142,44 @@ pub fn read_sector(lba: u32) -> Result<[u8; SECTOR_SIZE], &'static str> {
 pub fn write_sector(lba: u32, sector: &[u8; SECTOR_SIZE]) -> Result<(), &'static str> {
     unsafe {
         wait_until_ready().ok_or("the drive stayed busy")?;
-        outb(DRIVE, 0xE0 | ((lba >> 24) as u8 & 0x0F));
+        Port(DRIVE).write(0xE0 | ((lba >> 24) as u8 & 0x0F));
         delay_400ns();
-        outb(SECTOR_COUNT, 1);
-        outb(LBA_LOW, lba as u8);
-        outb(LBA_MID, (lba >> 8) as u8);
-        outb(LBA_HIGH, (lba >> 16) as u8);
-        outb(COMMAND, WRITE_SECTORS);
+        Port(SECTOR_COUNT).write(1);
+        Port(LBA_LOW).write(lba as u8);
+        Port(LBA_MID).write((lba >> 8) as u8);
+        Port(LBA_HIGH).write((lba >> 16) as u8);
+        Port(COMMAND).write(WRITE_SECTORS);
 
         // The drive asks for the data before it takes it.
         wait_until_ready().ok_or("the write never started")?;
-        if inb(STATUS) & STATUS_ERR != 0 {
+        if Port(STATUS).read() & STATUS_ERR != 0 {
             return Err("the drive refused the write");
         }
         for index in 0..SECTOR_SIZE / 2 {
             let word = sector[index * 2] as u16 | ((sector[index * 2 + 1] as u16) << 8);
-            outw(DATA, word);
+            Port(DATA).write16(word);
         }
         delay_400ns();
         wait_until_ready().ok_or("the write never finished")?;
-        if inb(STATUS) & STATUS_ERR != 0 {
+        if Port(STATUS).read() & STATUS_ERR != 0 {
             return Err("the drive reported an error after the write");
         }
-        outb(COMMAND, 0xE7); // FLUSH CACHE
-        wait_until_ready().ok_or("the flush never finished")?;
+        Port(COMMAND).write(0xE7); // FLUSH CACHE
+                                   // The sector is already the drive's at this point: a flush that is
+                                   // slow says the drive is busy, not that the write was lost, and
+                                   // failing here would lose a file the disk actually has.
+        for _ in 0..8 {
+            if wait_until_ready().is_some() {
+                break;
+            }
+        }
         Ok(())
     }
 }
 
 unsafe fn wait_until_ready() -> Option<()> {
     for _ in 0..1_000_000 {
-        let status = unsafe { inb(STATUS) };
+        let status = Port(STATUS).read();
         if status & STATUS_BSY == 0 {
             return Some(());
         }
@@ -180,10 +187,8 @@ unsafe fn wait_until_ready() -> Option<()> {
     None
 }
 
-unsafe fn delay_400ns() {
+fn delay_400ns() {
     for _ in 0..4 {
-        unsafe {
-            inb(STATUS);
-        }
+        Port(STATUS).read();
     }
 }

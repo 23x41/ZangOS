@@ -1,6 +1,7 @@
 //! The x86_64 half of the kernel: the machine instructions, the tables the
 //! processor is told to use, and the devices the board has.
 
+pub mod abi;
 pub mod context;
 use core::arch::global_asm;
 
@@ -14,5 +15,6 @@ pub mod keyboard;
 pub mod paging;
 pub mod pic;
 pub mod port;
+pub mod stack;
 pub mod timer;
 pub mod usermode;

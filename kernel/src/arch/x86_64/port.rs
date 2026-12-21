@@ -37,3 +37,31 @@ pub unsafe fn outw(port: u16, value: u16) {
         asm!("out dx, ax", in("dx") port, in("ax") value, options(nomem, nostack, preserves_flags));
     }
 }
+
+/// A device's register window. A driver says which port it means once, with a
+/// `Port`, and then reads and writes it: no driver holds a port number and
+/// calls a bare function with it.
+#[derive(Clone, Copy)]
+pub struct Port(pub u16);
+
+impl Port {
+    pub fn read(self) -> u8 {
+        unsafe { inb(self.0) }
+    }
+
+    pub fn write(self, value: u8) {
+        unsafe {
+            outb(self.0, value);
+        }
+    }
+
+    pub fn read16(self) -> u16 {
+        unsafe { inw(self.0) }
+    }
+
+    pub fn write16(self, value: u16) {
+        unsafe {
+            outw(self.0, value);
+        }
+    }
+}
