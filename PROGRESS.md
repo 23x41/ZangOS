@@ -3,6 +3,28 @@
 Each entry says what was proven and the command that proves it. Anything not listed here does not
 work yet.
 
+## 2026-12-21 — M6b, busybox applets run
+
+Three of busybox's own applets run against this kernel: echo, ls and cat.
+
+- A program is started with arguments, so busybox can be started as an applet and not only as
+  itself.
+- The calls those applets asked for are answered: `stat`/`lstat`/`fstatat`, `openat`, `getcwd`,
+  `clock_gettime`, `gettimeofday`, `munmap` (nothing to do, memory is never given back yet),
+  `sendfile`, `writev` and `fcntl`.
+- A path is read as the C string it is, up to its zero byte. The dispatcher was reading the third
+  argument as a length, which is the buffer for `stat` and the mode for `open`, so busybox asked
+  about a path made of garbage; and `sendfile` takes its length in the fourth register, which was
+  not read at all, so `cat` copied nothing and exited quietly.
+
+Proven by: `./x test` (the `applet`, `applets` and `cat` sessions run busybox echo, ls /docs and cat
+on a file in a directory; the log must show their output after the key was typed, and must not
+contain a line saying a call was unknown or a file was missing).
+
+Not built yet: a program cannot be given arguments through `execve`, so an applet cannot start
+another one; `cat` on a file with no name to it does not read standard input; and nothing reads the
+keyboard from a program yet, which is what a shell needs.
+
 ## 2026-12-21 — M6a, a real busybox runs
 
 The first program here that is not ours: static busybox 1.35.0, built against musl, 1.1 MB, fetched
