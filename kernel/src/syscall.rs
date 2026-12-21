@@ -6,6 +6,7 @@ use crate::fs;
 
 pub const SYS_READ: u64 = 0;
 pub const SYS_WRITE: u64 = 1;
+pub const SYS_POLL: u64 = 7;
 pub const SYS_OPEN: u64 = 2;
 pub const SYS_CLOSE: u64 = 3;
 pub const SYS_FSTAT: u64 = 5;
@@ -134,6 +135,7 @@ pub fn dispatch(number: u64, context: &mut crate::process::Context) -> u64 {
         SYS_GETTIMEOFDAY => gettimeofday(first as *mut u8),
         SYS_CLOCK_GETTIME => clock_gettime(second as *mut u8),
         SYS_GETDENTS64 => getdents64(first, second as *mut u8, third as usize) as u64,
+        SYS_POLL => poll(first as *mut u8, second, third as i32) as u64,
         SYS_EXECVE => execve(first as *const u8, c_string(first as *const u8).1, second),
         SYS_WAIT4 => {
             let pid = crate::process::wait(context, first as i64, second);
@@ -261,6 +263,86 @@ fn reset() {
     let heap = crate::paging::physical(&space, HEAP_START) as *mut u8;
     unsafe {
         core::ptr::write_bytes(heap, 0, (MMAP_END - HEAP_START) as usize);
+    }
+}
+
+/// What a program can read from each descriptor it asked about. A shell's line
+/// editor asks this before every read, so the answer for the keyboard is
+/// "nothing yet" until a key is actually pressed, and then it waits here rather
+/// than spinning.
+const POLLIN: i16 = 0x1;
+
+fn poll(fds: *mut u8, count: u64, timeout: i32) -> i64 {
+    let start = crate::timer::ticks();
+    loop {
+        let mut ready = 0i64;
+        for index in 0..count as usize {
+            let at = unsafe { fds.add(index * 8) };
+            let fd = get_signed(at);
+            let events = get_short(at, 4);
+            let mut revents = 0i16;
+            if fd >= 0 {
+                if fd <= 2 {
+                    if crate::console::available() && events & POLLIN != 0 {
+                        revents |= POLLIN;
+                    }
+                } else if let Some(entry) = open_file(fd as usize) {
+                    if entry && events & POLLIN != 0 {
+                        revents |= POLLIN;
+                    }
+                }
+            }
+            put_short(at, 6, revents);
+            if revents != 0 {
+                ready += 1;
+            }
+        }
+        if ready > 0 || timeout == 0 {
+            return ready;
+        }
+        if timeout > 0 {
+            // A hundred ticks a second, so a millisecond is a hundredth of one.
+            let elapsed = crate::timer::ticks().wrapping_sub(start);
+            if elapsed * 10 >= timeout as u64 {
+                return 0;
+            }
+        }
+        // Nothing yet: the keyboard interrupt is the only thing that can change
+        // the answer, and a halted processor with interrupts off never sees it.
+        unsafe { core::arch::asm!("sti", "hlt", "cli", options(nomem, nostack)) };
+    }
+}
+
+fn open_file(slot: usize) -> Option<bool> {
+    if slot >= MAX_FDS {
+        return None;
+    }
+    unsafe {
+        let table = core::ptr::addr_of!(FDS) as *const OpenFile;
+        Some((*table.add(slot)).open)
+    }
+}
+
+fn get_signed(at: *const u8) -> i32 {
+    let mut bytes = [0u8; 4];
+    for (index, byte) in bytes.iter_mut().enumerate() {
+        *byte = unsafe { core::ptr::read_volatile(at.add(index)) };
+    }
+    i32::from_le_bytes(bytes)
+}
+
+fn get_short(at: *const u8, offset: usize) -> i16 {
+    let mut bytes = [0u8; 2];
+    for (index, byte) in bytes.iter_mut().enumerate() {
+        *byte = unsafe { core::ptr::read_volatile(at.add(offset + index)) };
+    }
+    i16::from_le_bytes(bytes)
+}
+
+fn put_short(at: *mut u8, offset: usize, value: i16) {
+    let bytes = value.to_le_bytes();
+    for (index, byte) in bytes.iter().enumerate() {
+        unsafe { core::ptr::write_volatile(at.add(offset + index), *byte) };
     }
 }
 
