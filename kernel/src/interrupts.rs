@@ -309,12 +309,13 @@ fn fault_address() -> u64 {
 #[no_mangle]
 pub extern "C" fn fault_dispatch(frame: &Frame) -> ! {
     crate::print_line(&format_args!(
-        "FAULT: {} (vector {}, error 0x{:x}) at rip 0x{:016x} address 0x{:016x}",
+        "FAULT: {} (vector {}, error 0x{:x}) at rip 0x{:016x} address 0x{:016x} rsp 0x{:016x}",
         vector_name(frame.vector),
         frame.vector,
         frame.error,
         frame.rip,
-        fault_address()
+        fault_address(),
+        frame.rsp
     ));
     loop {
         unsafe {
