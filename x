@@ -15,6 +15,7 @@ WRITER_BIN="target/writer-linux"
 DIRS_BIN="target/dirs-linux"
 BIG_BIN="target/big-linux"
 LS_BIN="target/ls-linux"
+SIGNALS_BIN="target/signals-linux"
 BUSYBOX="target/busybox"
 
 build() {
@@ -24,7 +25,7 @@ build() {
 # The program that runs on both systems: built for Linux, with the Linux
 # system-call ABI and no libc.
 build_user() {
-    for program in hello probe chain forker sched writer dirs big ls; do
+    for program in hello probe chain forker sched writer dirs big ls signals; do
         rustc --edition 2021 --target x86_64-unknown-linux-gnu -O -C panic=abort \
             -C link-arg=-nostartfiles -C link-arg=-nostdlib -C link-arg=-static \
             -C link-arg=-Ttext=0x400000 -o "target/$program-linux" "user/$program.rs"
@@ -35,7 +36,7 @@ image() {
     build
     build_user
     python3 scripts/fetch-busybox.py
-    python3 scripts/mkimage.py "$KERNEL" "$IMAGE" "$USER_BIN" "$PROBE_BIN" "$CHAIN_BIN" "$FORKER_BIN" "$SCHED_BIN" "$WRITER_BIN" "$DIRS_BIN" "$BIG_BIN" "$LS_BIN" "$BUSYBOX"
+    python3 scripts/mkimage.py "$KERNEL" "$IMAGE" "$USER_BIN" "$PROBE_BIN" "$CHAIN_BIN" "$FORKER_BIN" "$SCHED_BIN" "$WRITER_BIN" "$DIRS_BIN" "$BIG_BIN" "$LS_BIN" "$SIGNALS_BIN" "$BUSYBOX"
 }
 
 case "${1:-build}" in

@@ -71,6 +71,13 @@ struct Process {
     /// another program's.
     heap_top: u64,
     mmap_top: u64,
+    /// The handler a program asked to be called for a signal, and the code the
+    /// kernel returns through when it does, indexed by signal number.
+    handlers: [u64; 8],
+    restorers: [u64; 8],
+    /// Where the program was when the handler was called, so it can go back.
+    interrupted: Context,
+    interrupted_at: u64,
 }
 
 const EMPTY: Process = Process {
@@ -86,6 +93,10 @@ const EMPTY: Process = Process {
     context: NO_CONTEXT,
     heap_top: crate::syscall::HEAP_START,
     mmap_top: crate::syscall::MMAP_START,
+    handlers: [0; 8],
+    restorers: [0; 8],
+    interrupted: NO_CONTEXT,
+    interrupted_at: 0,
 };
 
 const MAX: usize = 4;
@@ -136,6 +147,54 @@ pub fn start(space: Space) {
 
 pub fn current() -> u64 {
     unsafe { (*entry(running())).pid }
+}
+
+/// The handler and the return code a program installed for a signal, if any.
+pub fn handler(signal: u64) -> Option<(u64, u64)> {
+    if signal >= 8 {
+        return None;
+    }
+    unsafe {
+        let process = &mut *entry(running());
+        if process.handlers[signal as usize] == 0 {
+            return None;
+        }
+        Some((
+            process.handlers[signal as usize],
+            process.restorers[signal as usize],
+        ))
+    }
+}
+
+pub fn set_handler(signal: u64, handler: u64, restorer: u64) {
+    if signal >= 8 {
+        return;
+    }
+    unsafe {
+        let process = &mut *entry(running());
+        process.handlers[signal as usize] = handler;
+        process.restorers[signal as usize] = restorer;
+    }
+}
+
+/// Remembers where a program was, so a signal handler can return to it.
+pub fn set_interrupted(context: Context) {
+    unsafe {
+        let process = &mut *entry(running());
+        process.interrupted = context;
+        process.interrupted_at = 1;
+    }
+}
+
+pub fn interrupted() -> Option<Context> {
+    unsafe {
+        let process = &mut *entry(running());
+        if process.interrupted_at == 0 {
+            return None;
+        }
+        process.interrupted_at = 0;
+        Some(process.interrupted)
+    }
 }
 
 /// Where the running process's heap is up to.

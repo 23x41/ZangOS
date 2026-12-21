@@ -21,6 +21,7 @@ pub const SYS_GETGID: u64 = 104;
 pub const SYS_GETEUID: u64 = 107;
 pub const SYS_GETEGID: u64 = 108;
 pub const SYS_RT_SIGACTION: u64 = 13;
+pub const SYS_RT_SIGRETURN: u64 = 15;
 pub const SYS_RT_SIGPROCMASK: u64 = 14;
 pub const SYS_ARCH_PRCTL: u64 = 158;
 pub const SYS_GETTID: u64 = 186;
@@ -116,7 +117,7 @@ pub fn dump_recent() {
 pub fn dispatch(number: u64, context: &mut crate::process::Context) -> u64 {
     // An interrupt typed at the terminal ends the program in front of it,
     // whether it was waiting for a key or running.
-    crate::console::interrupt_now();
+    crate::console::interrupt_now(context);
     unsafe {
         core::ptr::write(core::ptr::addr_of_mut!(LAST), number);
     }
@@ -127,7 +128,7 @@ pub fn dispatch(number: u64, context: &mut crate::process::Context) -> u64 {
     let fourth = context.r10;
     match number {
         SYS_WRITE => write(first, second as *const u8, third as usize) as u64,
-        SYS_READ => read(first, second as *mut u8, third as usize) as u64,
+        SYS_READ => read(context, first, second as *mut u8, third as usize) as u64,
         SYS_OPEN => open(first as *const u8) as u64,
         SYS_OPENAT => open(second as *const u8) as u64,
         SYS_SENDFILE => sendfile(first, second, fourth as usize) as u64,
@@ -194,7 +195,9 @@ pub fn dispatch(number: u64, context: &mut crate::process::Context) -> u64 {
         SYS_GETUID | SYS_GETGID | SYS_GETEUID | SYS_GETEGID => 0,
         SYS_GETTID | SYS_SET_TID_ADDRESS => crate::process::current(),
         SYS_ARCH_PRCTL => arch_prctl(first, second),
-        SYS_RT_SIGACTION | SYS_RT_SIGPROCMASK | SYS_SET_ROBUST_LIST => 0,
+        SYS_RT_SIGACTION => sigaction(first, second as *const u8) as u64,
+        SYS_RT_SIGPROCMASK | SYS_SET_ROBUST_LIST => 0,
+        SYS_RT_SIGRETURN => return_to_interrupted(context),
         SYS_EXIT_GROUP => {
             crate::print_line(&format_args!("SYSCALL: exit_group({}) from ring 3", first));
             crate::process::exit(first as i64)
@@ -713,7 +716,7 @@ fn sendfile(out_fd: u64, in_fd: u64, count: usize) -> i64 {
     let mut total = 0usize;
     while total < count {
         let want = (count - total).min(buffer.len());
-        let got = read(in_fd, buffer.as_mut_ptr(), want);
+        let got = read_file(in_fd, buffer.as_mut_ptr(), want);
         if got <= 0 {
             break;
         }
@@ -754,15 +757,41 @@ fn open(path: *const u8) -> i64 {
     EBADF
 }
 
-fn read(fd: u64, buffer: *mut u8, count: usize) -> i64 {
+/// Installs a program's own handler for a signal. The structure is the Linux
+/// one: the handler, its flags, the code to return through, and the mask.
+fn sigaction(signal: u64, action: *const u8) -> i64 {
+    if action.is_null() {
+        return 0;
+    }
+    let handler = get_word64(action, 0);
+    let restorer = get_word64(action, 16);
+    crate::process::set_handler(signal, handler, restorer);
+    0
+}
+
+/// Returns from a signal handler to where the program was when it was called.
+fn return_to_interrupted(context: &mut crate::process::Context) -> u64 {
+    let Some(interrupted) = crate::process::interrupted() else {
+        return EINVAL as u64;
+    };
+    *context = interrupted;
+    unsafe { crate::usermode::resume_user(context) }
+}
+
+fn read(context: &mut crate::process::Context, fd: u64, buffer: *mut u8, count: usize) -> i64 {
     // A program that reads descriptor 0 without having opened anything on it is
     // reading the keyboard.
     if fd == 0 {
         let open = unsafe { (*core::ptr::addr_of!(FDS))[0].open };
         if !open {
-            return crate::console::read(buffer, count);
+            return crate::console::read(context, buffer, count);
         }
     }
+    read_file(fd, buffer, count)
+}
+
+/// Reads from an open file.
+fn read_file(fd: u64, buffer: *mut u8, count: usize) -> i64 {
     let slot = fd as usize;
     if slot >= MAX_FDS {
         return EBADF;

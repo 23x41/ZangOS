@@ -13,6 +13,7 @@ use core::arch::asm;
 const LINE_MAX: usize = 256;
 
 const ENTER: u8 = 0x1c;
+const SIGNAL_INTERRUPT: u64 = 2;
 const BACKSPACE: u8 = 0x0e;
 const LEFT_SHIFT: u8 = 0x2a;
 const RIGHT_SHIFT: u8 = 0x36;
@@ -57,9 +58,9 @@ pub fn set_mode(canonical: bool, echo: bool) {
 
 /// Reads one line, or whatever has arrived in raw mode. It does not return
 /// until there is something to return: the program waits on the keyboard.
-pub fn read(buffer: *mut u8, count: usize) -> i64 {
+pub fn read(context: &mut crate::process::Context, buffer: *mut u8, count: usize) -> i64 {
     loop {
-        interrupt_now();
+        interrupt_now(context);
         let console = unsafe { &mut *core::ptr::addr_of_mut!(CONSOLE) };
         if console.complete {
             let available = console.length - console.taken;
@@ -130,13 +131,30 @@ fn reply(bytes: &[u8]) {
 /// Ends the program in front of the terminal if an interrupt was typed, the way
 /// the default action of a signal does: the program never sees the character,
 /// and the shell that started it gets its exit status.
-pub fn interrupt_now() {
+pub fn interrupt_now(context: &mut crate::process::Context) {
     poll();
     let console = unsafe { &mut *core::ptr::addr_of_mut!(CONSOLE) };
     if !console.interrupt {
         return;
     }
     console.interrupt = false;
+    // A program that asked to be called gets called: the handler runs on the
+    // program's own stack, and the code the kernel puts under its return
+    // address brings the program back to where it was interrupted.
+    if let Some((handler, restorer)) = crate::process::handler(SIGNAL_INTERRUPT) {
+        crate::print_line(&format_args!(
+            "SIGNAL: interrupt, calling the handler in process {}",
+            crate::process::current()
+        ));
+        crate::process::set_interrupted(*context);
+        let at = context.rsp - 8;
+        unsafe { core::ptr::write_volatile(at as *mut u64, restorer) };
+        context.rsp = at;
+        context.rip = handler;
+        context.rdi = SIGNAL_INTERRUPT;
+        context.rax = 0;
+        unsafe { crate::usermode::resume_user(context) }
+    }
     crate::print_line(&format_args!(
         "SIGNAL: interrupt, process {} ends",
         crate::process::current()

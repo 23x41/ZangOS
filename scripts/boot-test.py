@@ -21,7 +21,7 @@ BOOT_LINES = [
     "IDT: loaded, 48 vectors (32 exceptions, 16 interrupts)",
     "timer: 100 Hz, keyboard on interrupt",
     "DISK: sector 0 read, signature 55aa at 510",
-    "FS: 19 entries on the disk",
+    "FS: 20 entries on the disk",
     "FS: docs/ is a directory",
     "FS: docs/readme.txt 39 bytes: docs/readme.txt: a file in a directory",
     "FS: hello.txt 18 bytes: hello from ZangOS",
@@ -239,14 +239,21 @@ SESSIONS = [
         ],
     },
     {
-        # A program that does nothing but wait for the keyboard, and Ctrl-C at
-        # it: the terminal never hands the character over, it ends the program.
-        "name": "interrupt",
+        # A program that installs its own handler for the interrupt: the kernel
+        # has to call it, and the program has to carry on after it returns.
+        "name": "handler",
         "wait": ["TICKS: 200"],
-        "keys": [("r", "ELF: loaded /busybox")],
-        "type": ["a", "b", "ctrl-c"],
+        "keys": [("g", "ELF: loaded /signals")],
+        "type": ["ctrl-c"],
         "expect": [
-            "SIGNAL: interrupt, process 1 ends",
+            "signals: waiting for an interrupt",
+            "SIGNAL: interrupt, calling the handler in process 1",
+            "signals: handler called",
+            "signals: back in the main program after the handler",
+            "SYSCALL: exit(0) from ring 3",
+        ],
+        "absent": [
+            "unknown number",
         ],
     },
     {
