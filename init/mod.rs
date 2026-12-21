@@ -8,7 +8,7 @@
 use crate::arch::{gdt, interrupts, keyboard, paging, pic, stack, timer, usermode};
 use crate::drivers::{ata::disk, tty::serial, video::console::vga};
 use crate::fs;
-use crate::fs::elf;
+use crate::fs::binfmt_elf;
 use crate::kernel::process;
 use crate::lib::{print_line, LineWriter};
 use core::panic::PanicInfo;
@@ -216,7 +216,7 @@ fn run_program_with(name: &'static str, args: &[&str]) -> ! {
     };
     match fs::find(name)
         .ok_or("no such program on the disk")
-        .and_then(|index| elf::load(index, &space))
+        .and_then(|index| binfmt_elf::load(index, &space))
     {
         Ok(loaded) => {
             print_line(&format_args!(
