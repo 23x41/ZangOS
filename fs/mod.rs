@@ -1,6 +1,9 @@
 //! The filesystem on the disk, and the programs loaded out of it.
+//!
+//! The loader for an ELF program is `binfmt_elf`, which is the name Linux gives
+//! it in `fs/binfmt_elf.c`.
 
-pub mod elf;
+pub mod binfmt_elf;
 
 use crate::drivers::ata::disk;
 

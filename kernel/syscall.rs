@@ -252,7 +252,7 @@ fn execve(path: *const u8, length: usize, argv: u64) -> u64 {
         list[slot] = core::str::from_utf8(argument).unwrap_or("");
     }
     let args: &[&str] = &list[..count.max(1)];
-    match crate::fs::elf::load(index, &crate::kernel::process::space()) {
+    match crate::fs::binfmt_elf::load(index, &crate::kernel::process::space()) {
         Ok(loaded) => {
             reset();
             // The old program's thread pointer points into memory the new
