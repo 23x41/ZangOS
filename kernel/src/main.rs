@@ -11,6 +11,7 @@
 use core::arch::{asm, global_asm};
 use core::panic::PanicInfo;
 
+mod console;
 mod disk;
 mod elf;
 mod fs;
@@ -179,6 +180,10 @@ pub extern "C" fn kmain() -> ! {
             }
             if name.is(b'n') {
                 run_program_with("busybox", &["busybox", "sh", "-c", "ls /docs"]);
+            }
+            if name.is(b'q') {
+                // A shell with no command: it reads the keyboard.
+                run_program_with("busybox", &["sh"]);
             }
         }
 

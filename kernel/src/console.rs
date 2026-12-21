@@ -1,0 +1,224 @@
+//! The console as a program sees it.
+//!
+//! A program that reads from file descriptor 0 is reading the keyboard, not a
+//! file on the disk. The keyboard interrupt only queues scancodes, so this is
+//! where they become characters: the shift state, the letters and digits, the
+//! backspace and the enter key. In the mode a terminal normally starts in, a
+//! line is delivered when enter is pressed and the characters are echoed back;
+//! in the raw mode a line editor puts the terminal into, each character is
+//! delivered as it arrives and nothing is echoed.
+
+use core::arch::asm;
+
+const LINE_MAX: usize = 256;
+
+const ENTER: u8 = 0x1c;
+const BACKSPACE: u8 = 0x0e;
+const LEFT_SHIFT: u8 = 0x2a;
+const RIGHT_SHIFT: u8 = 0x36;
+
+struct Console {
+    bytes: [u8; LINE_MAX],
+    length: usize,
+    taken: usize,
+    complete: bool,
+    canonical: bool,
+    echo: bool,
+    shift: bool,
+}
+
+static mut CONSOLE: Console = Console {
+    bytes: [0; LINE_MAX],
+    length: 0,
+    taken: 0,
+    complete: false,
+    canonical: true,
+    echo: true,
+    shift: false,
+};
+
+/// Whether the program wants a line at a time and its characters echoed, as
+/// the flags of a terminal's settings say.
+pub fn set_mode(canonical: bool, echo: bool) {
+    unsafe {
+        let console = &mut *core::ptr::addr_of_mut!(CONSOLE);
+        console.canonical = canonical;
+        console.echo = echo;
+    }
+}
+
+/// Reads one line, or whatever has arrived in raw mode. It does not return
+/// until there is something to return: the program waits on the keyboard.
+pub fn read(buffer: *mut u8, count: usize) -> i64 {
+    loop {
+        poll();
+        let console = unsafe { &mut *core::ptr::addr_of_mut!(CONSOLE) };
+        if console.complete {
+            let available = console.length - console.taken;
+            let take = count.min(available);
+            for index in 0..take {
+                unsafe {
+                    core::ptr::write_volatile(
+                        buffer.add(index),
+                        console.bytes[console.taken + index],
+                    );
+                }
+            }
+            console.taken += take;
+            if console.taken == console.length {
+                console.length = 0;
+                console.taken = 0;
+                console.complete = false;
+            }
+            return take as i64;
+        }
+        // Nothing yet. The keyboard interrupt is the only thing that can change
+        // that, and a halted processor with interrupts off would never see it.
+        unsafe { asm!("sti", "hlt", "cli", options(nomem, nostack)) };
+    }
+}
+
+/// Turns the scancodes the keyboard queued into characters.
+pub fn poll() {
+    while let Some(scancode) = crate::keyboard::pop() {
+        let console = unsafe { &mut *core::ptr::addr_of_mut!(CONSOLE) };
+        match scancode {
+            LEFT_SHIFT | RIGHT_SHIFT => console.shift = true,
+            0xaa | 0xb6 => console.shift = false,
+            _ if scancode & 0x80 != 0 => {}
+            BACKSPACE => {
+                if console.canonical {
+                    if console.length > console.taken {
+                        console.length -= 1;
+                        if console.echo {
+                            write(b"\x08 \x08");
+                        }
+                    }
+                } else {
+                    push(0x7f);
+                }
+            }
+            ENTER => {
+                if console.canonical {
+                    push(b'\n');
+                    console.complete = true;
+                    if console.echo {
+                        write(b"\n");
+                    }
+                } else {
+                    push(b'\n');
+                }
+            }
+            _ => {
+                if let Some(byte) = character(scancode, console.shift) {
+                    push(byte);
+                    if console.echo && console.canonical {
+                        write(&[byte]);
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Adds a byte to what the program will read.
+fn push(byte: u8) {
+    let console = unsafe { &mut *core::ptr::addr_of_mut!(CONSOLE) };
+    if console.length < LINE_MAX {
+        console.bytes[console.length] = byte;
+        console.length += 1;
+        if !console.canonical {
+            console.complete = true;
+        }
+    }
+}
+
+fn write(bytes: &[u8]) {
+    for byte in bytes {
+        crate::serial::write_byte(*byte);
+        crate::vga::write_byte(*byte);
+    }
+}
+
+/// The character a key stands for, with the shift key held or not.
+fn character(scancode: u8, shift: bool) -> Option<u8> {
+    let plain = match scancode {
+        0x02 => b'1',
+        0x03 => b'2',
+        0x04 => b'3',
+        0x05 => b'4',
+        0x06 => b'5',
+        0x07 => b'6',
+        0x08 => b'7',
+        0x09 => b'8',
+        0x0a => b'9',
+        0x0b => b'0',
+        0x0c => b'-',
+        0x0d => b'=',
+        0x1a => b'[',
+        0x1b => b']',
+        0x27 => b';',
+        0x28 => b'\'',
+        0x29 => b'`',
+        0x2b => b'\\',
+        0x33 => b',',
+        0x34 => b'.',
+        0x35 => b'/',
+        0x39 => b' ',
+        0x1e => b'a',
+        0x30 => b'b',
+        0x2e => b'c',
+        0x20 => b'd',
+        0x12 => b'e',
+        0x21 => b'f',
+        0x22 => b'g',
+        0x23 => b'h',
+        0x17 => b'i',
+        0x24 => b'j',
+        0x25 => b'k',
+        0x26 => b'l',
+        0x32 => b'm',
+        0x31 => b'n',
+        0x18 => b'o',
+        0x19 => b'p',
+        0x10 => b'q',
+        0x13 => b'r',
+        0x1f => b's',
+        0x14 => b't',
+        0x16 => b'u',
+        0x2f => b'v',
+        0x11 => b'w',
+        0x2d => b'x',
+        0x15 => b'y',
+        0x2c => b'z',
+        _ => return None,
+    };
+    if !shift {
+        return Some(plain);
+    }
+    let shifted = match plain {
+        b'1' => b'!',
+        b'2' => b'@',
+        b'3' => b'#',
+        b'4' => b'$',
+        b'5' => b'%',
+        b'6' => b'^',
+        b'7' => b'&',
+        b'8' => b'*',
+        b'9' => b'(',
+        b'0' => b')',
+        b'-' => b'_',
+        b'=' => b'+',
+        b'[' => b'{',
+        b']' => b'}',
+        b';' => b':',
+        b'\'' => b'"',
+        b'`' => b'~',
+        b'\\' => b'|',
+        b',' => b'<',
+        b'.' => b'>',
+        b'/' => b'?',
+        letter => letter.to_ascii_uppercase(),
+    };
+    Some(shifted)
+}

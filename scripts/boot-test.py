@@ -209,6 +209,22 @@ SESSIONS = [
         ],
     },
     {
+        "name": "interactive",
+        "wait": ["TICKS: 200"],
+        "keys": [("q", "ELF: loaded /busybox")],
+        # Typed one key at a time, the way a person would: nothing tells the
+        # shell what to run, so the command has to come from the keyboard.
+        "type": ["l", "s", "spc", "slash", "d", "o", "c", "s", "ret"],
+        "expect": [
+            "readme.txt",
+        ],
+        "absent": [
+            "unknown number",
+            "not found",
+            "can't",
+        ],
+    },
+    {
         "name": "fault",
         "keys": [("f", "KEY: f")],
         "expect": ["FAULT: breakpoint (vector 3"],
@@ -283,6 +299,10 @@ def session(image: str, artifacts: str, spec: dict) -> tuple:
                         if not wait_for(serial_path, expected, 10):
                             failure = f"the kernel never reported {expected!r}"
                             break
+                    if not failure:
+                        for key in spec.get("type", []):
+                            sock.sendall((f"sendkey {key}\n").encode())
+                            time.sleep(0.3)
                     if not failure:
                         for line in spec["expect"]:
                             if not wait_for(serial_path, line, 15):

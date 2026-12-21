@@ -144,7 +144,7 @@ pub fn dispatch(number: u64, context: &mut crate::process::Context) -> u64 {
         SYS_LSEEK => lseek(first, second as i64, third),
         SYS_DUP2 => dup2(first, second),
         SYS_UNAME => uname(first as *mut u8),
-        SYS_IOCTL => ENOTTY as u64,
+        SYS_IOCTL => ioctl(first, second, third as *mut u8) as u64,
         SYS_GETUID | SYS_GETGID | SYS_GETEUID | SYS_GETEGID => 0,
         SYS_GETTID | SYS_SET_TID_ADDRESS => crate::process::current(),
         SYS_ARCH_PRCTL => arch_prctl(first, second),
@@ -249,6 +249,91 @@ fn reset() {
     unsafe {
         core::ptr::write_bytes(heap, 0, (MMAP_END - HEAP_START) as usize);
     }
+}
+
+/// The terminal requests a C library makes. A program asks for the terminal's
+/// settings to find out whether it is talking to a terminal at all, and a shell
+/// asks before it decides to prompt and to edit a line.
+const TCGETS: u64 = 0x5401;
+const TCSETS: u64 = 0x5402;
+const TCSETSW: u64 = 0x5403;
+const TCSETSF: u64 = 0x5404;
+const TIOCGPGRP: u64 = 0x540f;
+const TIOCSPGRP: u64 = 0x5410;
+const TIOCGWINSZ: u64 = 0x5413;
+
+// The bits of a terminal's settings that matter here.
+const ISIG: u32 = 0x1;
+const ICANON: u32 = 0x2;
+const ECHO: u32 = 0x8;
+const ICANON_AT: usize = 12; // where the local flags start in struct termios
+
+fn ioctl(fd: u64, request: u64, argument: *mut u8) -> i64 {
+    if fd > 2 {
+        return ENOTTY;
+    }
+    match request {
+        TCGETS => {
+            // struct termios, as a 64-bit Linux has it: four flag words, a line
+            // discipline byte, 32 control characters, then two speeds.
+            let flags = [0x500u32, 0x5, 0xbf, ISIG | ICANON | ECHO | 0x8000];
+            for (index, value) in flags.iter().enumerate() {
+                put_bytes(argument, index * 4, &value.to_le_bytes());
+            }
+            put_bytes(argument, 16, &[0u8]);
+            let mut controls = [0u8; 32];
+            controls[0] = 0x03; // interrupt
+            controls[1] = 0x1c; // quit
+            controls[2] = 0x7f; // erase
+            controls[3] = 0x15; // kill
+            controls[4] = 0x04; // end of file
+            controls[5] = 0; // how long to wait
+            controls[6] = 1; // how many bytes are enough
+            put_bytes(argument, 17, &controls);
+            put_bytes(argument, 52, &0xfu32.to_le_bytes()); // input speed
+            put_bytes(argument, 56, &0xfu32.to_le_bytes()); // output speed
+            0
+        }
+        TCSETS | TCSETSW | TCSETSF => {
+            // A program that sets the terminal's mode gets what it asked for, as
+            // far as a line at a time and echoing go: a line editor turns both
+            // off and does the editing itself.
+            let local = get_word(argument, ICANON_AT);
+            crate::console::set_mode(local & ICANON != 0, local & ECHO != 0);
+            0
+        }
+        TIOCGPGRP => {
+            put_bytes(
+                argument,
+                0,
+                &(crate::process::current() as u32).to_le_bytes(),
+            );
+            0
+        }
+        TIOCSPGRP => 0,
+        TIOCGWINSZ => {
+            // 24 rows of 80 columns, in characters and in pixels.
+            for (index, value) in [24u16, 80, 640, 480].iter().enumerate() {
+                put_bytes(argument, index * 2, &value.to_le_bytes());
+            }
+            0
+        }
+        _ => ENOTTY,
+    }
+}
+
+fn put_bytes(at: *mut u8, offset: usize, bytes: &[u8]) {
+    for (index, byte) in bytes.iter().enumerate() {
+        unsafe { core::ptr::write_volatile(at.add(offset + index), *byte) };
+    }
+}
+
+fn get_word(at: *const u8, offset: usize) -> u32 {
+    let mut bytes = [0u8; 4];
+    for (index, byte) in bytes.iter_mut().enumerate() {
+        *byte = unsafe { core::ptr::read_volatile(at.add(offset + index)) };
+    }
+    u32::from_le_bytes(bytes)
 }
 
 fn write(fd: u64, buffer: *const u8, count: usize) -> i64 {
@@ -502,6 +587,14 @@ fn open(path: *const u8) -> i64 {
 }
 
 fn read(fd: u64, buffer: *mut u8, count: usize) -> i64 {
+    // A program that reads descriptor 0 without having opened anything on it is
+    // reading the keyboard.
+    if fd == 0 {
+        let open = unsafe { (*core::ptr::addr_of!(FDS))[0].open };
+        if !open {
+            return crate::console::read(buffer, count);
+        }
+    }
     let slot = fd as usize;
     if slot >= MAX_FDS {
         return EBADF;
