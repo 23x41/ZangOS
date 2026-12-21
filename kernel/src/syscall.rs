@@ -100,11 +100,11 @@ fn remember(number: u64) {
 
 /// Prints the calls a program made before it faulted.
 pub fn dump_recent() {
-    let at = unsafe { core::ptr::addr_of!(RECENT) as *const u64 };
+    let at = core::ptr::addr_of!(RECENT) as *const u64;
     let start = unsafe { RECENT_AT };
     let mut line = [0u64; 8];
-    for index in 0..8 {
-        line[index] = unsafe { *at.add((start + index) % 8) };
+    for (index, slot) in line.iter_mut().enumerate() {
+        *slot = unsafe { *at.add((start + index) % 8) };
     }
     crate::print_line(&format_args!(
         "CALLS: {} {} {} {} {} {} {} {}",
