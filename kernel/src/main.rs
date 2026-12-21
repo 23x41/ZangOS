@@ -177,7 +177,7 @@ pub extern "C" fn kmain() -> ! {
             if name.is(b'n') {
                 run_program_with(
                     "busybox",
-                    &["busybox", "sh", "-c", "echo hello from the shell"],
+                    &["busybox", "sh", "-c", "ls /docs"],
                 );
             }
         }
