@@ -40,6 +40,8 @@ pub const SYS_CHDIR: u64 = 80;
 pub const SYS_MKDIR: u64 = 83;
 pub const SYS_RMDIR: u64 = 84;
 pub const SYS_UNLINK: u64 = 87;
+pub const SYS_SYMLINK: u64 = 88;
+pub const SYS_READLINK: u64 = 89;
 pub const SYS_RENAME: u64 = 82;
 pub const SYS_RENAMEAT: u64 = 264;
 pub const SYS_RENAMEAT2: u64 = 316;
@@ -149,7 +151,7 @@ pub fn dispatch(number: u64, context: &mut crate::arch::Context) -> u64 {
     // The thread pointer is a register of the machine, and a program that has
     // just been given the machine may be carrying another program's. Setting it
     // from the process that is running now makes that impossible to inherit.
-    crate::arch::usermode::set_fs_base(crate::process::fs_base());
+    crate::usermode::set_fs_base(crate::process::fs_base());
     let first = context.rdi;
     let second = context.rsi;
     let third = context.rdx;
@@ -207,6 +209,8 @@ pub fn dispatch(number: u64, context: &mut crate::arch::Context) -> u64 {
         }
         SYS_MKDIRAT => make_directory(second as *const u8) as u64,
         SYS_UNLINKAT => remove_entry(second as *const u8) as u64,
+        SYS_SYMLINK => make_symlink(first as *const u8, second as *const u8) as u64,
+        SYS_READLINK => read_link(first as *const u8, second as *mut u8, third as usize) as u64,
         SYS_GETTIMEOFDAY => gettimeofday(first as *mut u8),
         SYS_CLOCK_GETTIME => clock_gettime(second as *mut u8),
         SYS_GETDENTS64 => getdents64(first, second as *mut u8, third as usize) as u64,
@@ -300,7 +304,7 @@ fn execve(path: *const u8, length: usize, argv: u64) -> u64 {
             // The old program's thread pointer points into memory the new
             // program has just overwritten. A new program starts with none and
             // sets its own, which is what a fresh start looks like.
-            crate::arch::usermode::set_fs_base(0);
+            crate::usermode::set_fs_base(0);
             let space = crate::process::space();
             let stack = crate::stack::build(
                 Some(&space),
@@ -317,7 +321,7 @@ fn execve(path: *const u8, length: usize, argv: u64) -> u64 {
                 "EXEC: {} at entry 0x{:x}, stack 0x{:x}, {} argument(s)",
                 name, loaded.entry, stack, count
             ));
-            crate::arch::usermode::enter_at(loaded.entry, stack)
+            crate::usermode::enter_at(loaded.entry, stack)
         }
         Err(reason) => {
             crate::print_line(&format_args!("EXEC: {}", reason));
@@ -351,7 +355,7 @@ fn reset() {
     // the mmap region were the old program's, and it wrote in them, so they are
     // cleared before the new program can ask.
     let space = crate::process::space();
-    let heap = crate::arch::paging::physical(&space, HEAP_START) as *mut u8;
+    let heap = crate::paging::physical(&space, HEAP_START) as *mut u8;
     unsafe {
         core::ptr::write_bytes(heap, 0, (MMAP_END - HEAP_START) as usize);
     }
@@ -364,7 +368,7 @@ fn reset() {
 const POLLIN: i16 = 0x1;
 
 fn poll(fds: *mut u8, count: u64, timeout: i32) -> i64 {
-    let start = crate::arch::timer::ticks();
+    let start = crate::timer::ticks();
     loop {
         let mut ready = 0i64;
         for index in 0..count as usize {
@@ -393,7 +397,7 @@ fn poll(fds: *mut u8, count: u64, timeout: i32) -> i64 {
         }
         if timeout > 0 {
             // A hundred ticks a second, so a millisecond is a hundredth of one.
-            let elapsed = crate::arch::timer::ticks().wrapping_sub(start);
+            let elapsed = crate::timer::ticks().wrapping_sub(start);
             if elapsed * 10 >= timeout as u64 {
                 return 0;
             }
@@ -537,8 +541,8 @@ fn write(context: &mut crate::arch::Context, fd: u64, buffer: *const u8, count: 
     }
     for index in 0..count {
         let byte = unsafe { core::ptr::read_volatile(buffer.add(index)) };
-        crate::drivers::serial::write_byte(byte);
-        crate::drivers::vga::write_byte(byte);
+        crate::serial::write_byte(byte);
+        crate::vga::write_byte(byte);
         crate::console::output(byte);
     }
     count as i64
@@ -550,9 +554,9 @@ fn write(context: &mut crate::arch::Context, fd: u64, buffer: *const u8, count: 
 fn nanosleep(request: *const u8) -> i64 {
     let seconds = get_word64(request, 0);
     let nanoseconds = get_word64(request, 8);
-    let start = crate::arch::timer::ticks();
+    let start = crate::timer::ticks();
     let want = seconds.saturating_mul(100) + nanoseconds.div_ceil(10_000_000);
-    while crate::arch::timer::ticks().wrapping_sub(start) < want {
+    while crate::timer::ticks().wrapping_sub(start) < want {
         // The clock interrupt is what ends the wait.
         crate::arch::interrupts::wait_for_interrupt();
     }
@@ -713,6 +717,61 @@ fn make_directory(path: *const u8) -> i64 {
 }
 
 /// Removes a file or an empty directory.
+/// The entry a path names, without following a link at the end of it.
+fn entry_at(path: &str) -> Option<usize> {
+    let (where_, leaf) = split_path(path);
+    let parent = resolve_path(where_)?;
+    let parent = if parent == fs::ROOT_INDEX {
+        fs::ROOT_ID
+    } else {
+        parent as u32
+    };
+    fs::find_in(leaf, parent)
+}
+
+fn make_symlink(target: *const u8, path: *const u8) -> i64 {
+    let target = c_string(target).0;
+    let target = core::str::from_utf8(target).unwrap_or("");
+    let name = c_string(path).0;
+    let name = core::str::from_utf8(name).unwrap_or("");
+    let (where_, leaf) = split_path(name);
+    let Some(parent) = resolve_path(where_) else {
+        return ENOENT;
+    };
+    let parent = if parent == fs::ROOT_INDEX {
+        fs::ROOT_ID
+    } else {
+        parent as u32
+    };
+    match fs::symlink(target, leaf, parent) {
+        Ok(_) => 0,
+        Err("the name is taken") => EEXIST,
+        Err(_) => EACCES,
+    }
+}
+
+fn read_link(path: *const u8, buffer: *mut u8, size: usize) -> i64 {
+    let name = c_string(path).0;
+    let name = core::str::from_utf8(name).unwrap_or("");
+    let Some(index) = entry_at(name) else {
+        return ENOENT;
+    };
+    let Some(file) = fs::get(index) else {
+        return ENOENT;
+    };
+    if !file.is_link() {
+        return EINVAL;
+    }
+    let Ok(target) = fs::read_all(file) else {
+        return ENOENT;
+    };
+    let take = target.len().min(size);
+    unsafe {
+        core::ptr::copy_nonoverlapping(target.as_ptr(), buffer, take);
+    }
+    take as i64
+}
+
 fn rename_path(old: *const u8, new: *const u8) -> i64 {
     let old = c_string(old).0;
     let old = core::str::from_utf8(old).unwrap_or("");
@@ -785,7 +844,7 @@ fn resolve_path(name: &str) -> Option<usize> {
 
 /// The wall clock, counted from boot: the timer ticks a hundred times a second.
 fn clock_gettime(out: *mut u8) -> u64 {
-    let ticks = crate::arch::timer::ticks();
+    let ticks = crate::timer::ticks();
     unsafe {
         core::ptr::write_unaligned(out as *mut u64, ticks / 100);
         core::ptr::write_unaligned(out.add(8) as *mut u64, (ticks % 100) * 10_000_000);
@@ -794,7 +853,7 @@ fn clock_gettime(out: *mut u8) -> u64 {
 }
 
 fn gettimeofday(out: *mut u8) -> u64 {
-    let ticks = crate::arch::timer::ticks();
+    let ticks = crate::timer::ticks();
     unsafe {
         core::ptr::write_unaligned(out as *mut u64, ticks / 100);
         core::ptr::write_unaligned(out.add(8) as *mut u64, (ticks % 100) * 10_000);
@@ -810,7 +869,7 @@ fn arch_prctl(code: u64, address: u64) -> u64 {
             crate::process::set_fs_base(address);
             0
         }
-        0x1001 => crate::arch::usermode::fs_base(),
+        0x1001 => crate::usermode::fs_base(),
         _ => EINVAL as u64,
     }
 }
@@ -1009,7 +1068,7 @@ fn return_to_interrupted(context: &mut crate::arch::Context) -> u64 {
         return EINVAL as u64;
     };
     *context = interrupted;
-    unsafe { crate::arch::usermode::resume_user(context) }
+    unsafe { crate::usermode::resume_user(context) }
 }
 
 fn read(context: &mut crate::arch::Context, fd: u64, buffer: *mut u8, count: usize) -> i64 {
