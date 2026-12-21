@@ -40,6 +40,9 @@ pub const SYS_CHDIR: u64 = 80;
 pub const SYS_MKDIR: u64 = 83;
 pub const SYS_RMDIR: u64 = 84;
 pub const SYS_UNLINK: u64 = 87;
+pub const SYS_RENAME: u64 = 82;
+pub const SYS_RENAMEAT: u64 = 264;
+pub const SYS_RENAMEAT2: u64 = 316;
 pub const SYS_MKDIRAT: u64 = 258;
 pub const SYS_UNLINKAT: u64 = 263;
 pub const SYS_GETTIMEOFDAY: u64 = 96;
@@ -198,6 +201,10 @@ pub fn dispatch(number: u64, context: &mut crate::process::Context) -> u64 {
         SYS_CHDIR => chdir(first as *const u8) as u64,
         SYS_MKDIR => make_directory(first as *const u8) as u64,
         SYS_RMDIR | SYS_UNLINK => remove_entry(first as *const u8) as u64,
+        SYS_RENAME => rename_path(first as *const u8, second as *const u8) as u64,
+        SYS_RENAMEAT | SYS_RENAMEAT2 => {
+            rename_path(second as *const u8, fourth as *const u8) as u64
+        }
         SYS_MKDIRAT => make_directory(second as *const u8) as u64,
         SYS_UNLINKAT => remove_entry(second as *const u8) as u64,
         SYS_GETTIMEOFDAY => gettimeofday(first as *mut u8),
@@ -709,6 +716,36 @@ fn make_directory(path: *const u8) -> i64 {
 }
 
 /// Removes a file or an empty directory.
+fn rename_path(old: *const u8, new: *const u8) -> i64 {
+    let old = c_string(old).0;
+    let old = core::str::from_utf8(old).unwrap_or("");
+    let new = c_string(new).0;
+    let new = core::str::from_utf8(new).unwrap_or("");
+    let Some(index) = resolve_path(old) else {
+        return ENOENT;
+    };
+    if index == fs::ROOT_INDEX {
+        return EBUSY;
+    }
+    let (where_, leaf) = split_path(new);
+    let Some(parent) = resolve_path(where_) else {
+        return ENOENT;
+    };
+    let parent = if parent == fs::ROOT_INDEX {
+        fs::ROOT_ID
+    } else {
+        parent as u32
+    };
+    match fs::rename(index, leaf, parent) {
+        Ok(()) => 0,
+        Err(reason) => match reason {
+            "the name is taken" => EEXIST,
+            "a directory cannot go inside itself" => EINVAL,
+            _ => ENOENT,
+        },
+    }
+}
+
 fn remove_entry(path: *const u8) -> i64 {
     let name = c_string(path).0;
     let name = core::str::from_utf8(name).unwrap_or("");
