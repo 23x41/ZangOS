@@ -9,4 +9,6 @@ pub mod x86_64;
 
 pub use context::Context;
 #[cfg(target_arch = "x86_64")]
-pub use x86_64::{abi, context, gdt, interrupts, keyboard, paging, pic, port, timer, usermode};
+pub use x86_64::{
+    abi, context, gdt, interrupts, keyboard, paging, pic, port, stack, timer, usermode,
+};

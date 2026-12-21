@@ -247,9 +247,9 @@ fn execve(path: *const u8, length: usize, argv: u64) -> u64 {
             // sets its own, which is what a fresh start looks like.
             crate::usermode::set_fs_base(0);
             let space = crate::process::space();
-            let stack = crate::stack::build(
+            let stack = crate::arch::stack::build(
                 Some(&space),
-                &crate::stack::Start {
+                &crate::arch::stack::Start {
                     entry: loaded.entry,
                     phdr: loaded.phdr,
                     phentsize: loaded.phentsize,

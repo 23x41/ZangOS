@@ -15,5 +15,6 @@ pub mod keyboard;
 pub mod paging;
 pub mod pic;
 pub mod port;
+pub mod stack;
 pub mod timer;
 pub mod usermode;

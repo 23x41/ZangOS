@@ -8,7 +8,7 @@
 #![no_std]
 #![no_main]
 
-use crate::arch::{gdt, interrupts, keyboard, paging, pic, timer, usermode};
+use crate::arch::{gdt, interrupts, keyboard, paging, pic, stack, timer, usermode};
 use crate::drivers::{disk, serial, vga};
 use core::panic::PanicInfo;
 
@@ -18,7 +18,6 @@ mod drivers;
 mod elf;
 mod fs;
 mod process;
-mod stack;
 mod syscall;
 
 const NAME: &str = "ZangOS";
