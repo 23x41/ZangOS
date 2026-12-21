@@ -221,6 +221,19 @@ pub fn resume(context: &crate::process::Context) -> ! {
     unsafe { resume_user(context) }
 }
 
+/// Sets the base of the FS segment, which is where a program's thread pointer
+/// lives: a static musl program asks for it with arch_prctl before it starts.
+pub fn set_fs_base(base: u64) {
+    unsafe {
+        wrmsr(0xC000_0100, base);
+    }
+}
+
+/// The base of the FS segment, as the machine has it.
+pub fn fs_base() -> u64 {
+    unsafe { rdmsr(0xC000_0100) }
+}
+
 unsafe fn rdmsr(msr: u32) -> u64 {
     let low: u32;
     let high: u32;

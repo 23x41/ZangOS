@@ -297,14 +297,24 @@ pub extern "C" fn irq_dispatch(vector: u64, frame: &mut Frame) {
 }
 
 /// Called from the common stub with the frame it built on the stack.
+/// The address a page fault was about.
+fn fault_address() -> u64 {
+    let address: u64;
+    unsafe {
+        asm!("mov {}, cr2", out(reg) address, options(nomem, nostack, preserves_flags));
+    }
+    address
+}
+
 #[no_mangle]
 pub extern "C" fn fault_dispatch(frame: &Frame) -> ! {
     crate::print_line(&format_args!(
-        "FAULT: {} (vector {}, error 0x{:x}) at rip 0x{:016x}",
+        "FAULT: {} (vector {}, error 0x{:x}) at rip 0x{:016x} address 0x{:016x}",
         vector_name(frame.vector),
         frame.vector,
         frame.error,
-        frame.rip
+        frame.rip,
+        fault_address()
     ));
     loop {
         unsafe {

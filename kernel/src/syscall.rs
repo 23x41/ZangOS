@@ -106,7 +106,8 @@ pub fn dispatch(number: u64, context: &mut crate::process::Context) -> u64 {
         SYS_IOCTL => ENOTTY as u64,
         SYS_GETUID | SYS_GETGID | SYS_GETEUID | SYS_GETEGID => 0,
         SYS_GETTID | SYS_SET_TID_ADDRESS => crate::process::current(),
-        SYS_RT_SIGACTION | SYS_RT_SIGPROCMASK | SYS_ARCH_PRCTL | SYS_SET_ROBUST_LIST => 0,
+        SYS_ARCH_PRCTL => arch_prctl(first, second),
+        SYS_RT_SIGACTION | SYS_RT_SIGPROCMASK | SYS_SET_ROBUST_LIST => 0,
         SYS_EXIT_GROUP => {
             crate::print_line(&format_args!("SYSCALL: exit_group({}) from ring 3", first));
             crate::process::exit(first as i64)
@@ -195,6 +196,19 @@ fn write_file(fd: u64, buffer: *const u8, count: usize) -> i64 {
             }
             Err(_) => EINVAL,
         }
+    }
+}
+
+/// The thread pointer a static C library sets before it runs. Linux's codes:
+/// 0x1001 reads the FS base, 0x1002 sets it.
+fn arch_prctl(code: u64, address: u64) -> u64 {
+    match code {
+        0x1002 => {
+            crate::usermode::set_fs_base(address);
+            0
+        }
+        0x1001 => crate::usermode::fs_base(),
+        _ => EINVAL as u64,
     }
 }
 
