@@ -1,7 +1,7 @@
 //! The system calls a program can make, with the Linux numbers and the Linux
 //! return convention: the result in rax, and a negative value for an error.
 
-use crate::disk;
+use crate::drivers::disk;
 use crate::fs;
 
 pub const SYS_READ: u64 = 0;
@@ -537,8 +537,8 @@ fn write(context: &mut crate::arch::Context, fd: u64, buffer: *const u8, count: 
     }
     for index in 0..count {
         let byte = unsafe { core::ptr::read_volatile(buffer.add(index)) };
-        crate::serial::write_byte(byte);
-        crate::vga::write_byte(byte);
+        crate::drivers::serial::write_byte(byte);
+        crate::drivers::vga::write_byte(byte);
         crate::console::output(byte);
     }
     count as i64

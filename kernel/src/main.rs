@@ -9,28 +9,17 @@
 #![no_main]
 
 use crate::arch::{gdt, interrupts, keyboard, paging, pic, timer, usermode};
+use crate::drivers::{disk, serial, vga};
 use core::panic::PanicInfo;
 
 mod arch;
 mod console;
-mod disk;
+mod drivers;
 mod elf;
 mod fs;
 mod process;
-mod serial;
 mod stack;
 mod syscall;
-mod vga;
-
-#[repr(C, align(4096))]
-pub struct PageTable(pub [u64; 512]);
-
-#[no_mangle]
-pub static mut PML4: PageTable = PageTable([0; 512]);
-#[no_mangle]
-pub static mut PDPT: PageTable = PageTable([0; 512]);
-#[no_mangle]
-pub static mut PD: PageTable = PageTable([0; 512]);
 
 const NAME: &str = "ZangOS";
 const VERSION: &str = "0.1";

@@ -5,7 +5,7 @@
 //! the sectors after it. The image builder writes it; the kernel reads it and
 //! can write a file's sectors back.
 
-use crate::disk;
+use crate::drivers::disk;
 
 const SUPERBLOCK_LBA: u32 = 201;
 /// The directory takes two sectors; the first one holds the magic and the count.
