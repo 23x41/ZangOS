@@ -105,9 +105,7 @@ pub extern "C" fn kmain() -> ! {
         static __stack_top: u8;
     }
     let stack_top = core::ptr::addr_of!(__stack_top) as u64;
-    print_line(&format_args!("BOOT: stack at 0x{:x}", stack_top));
     gdt::init(stack_top);
-    print_line(&format_args!("BOOT: gdt installed"));
     usermode::init_syscall();
     print_line(&format_args!("GDT: own table loaded, TSS in place"));
     serial::write_str("ZANGOS-READY\n");
