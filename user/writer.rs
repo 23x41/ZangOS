@@ -5,7 +5,7 @@
 
 use core::arch::asm;
 
-const PATH: &[u8] = b"/scratch.txt";
+const PATH: &[u8] = b"/scratch.txt\0";
 const TEXT: &[u8] = b"written by ZangOS\n";
 static mut BUFFER: [u8; 32] = [0; 32];
 

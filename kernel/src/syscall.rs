@@ -34,6 +34,8 @@ pub const SYS_GETCWD: u64 = 79;
 pub const SYS_GETTIMEOFDAY: u64 = 96;
 pub const SYS_NEWFSTATAT: u64 = 262;
 pub const SYS_CLOCK_GETTIME: u64 = 228;
+pub const SYS_OPENAT: u64 = 257;
+pub const SYS_SENDFILE: u64 = 40;
 pub const SYS_GETDENTS64: u64 = 217;
 pub const SYS_FORK: u64 = 57;
 pub const SYS_EXECVE: u64 = 59;
@@ -80,20 +82,31 @@ pub fn dispatch(number: u64, context: &mut crate::process::Context) -> u64 {
     match number {
         SYS_WRITE => write(first, second as *const u8, third as usize) as u64,
         SYS_READ => read(first, second as *mut u8, third as usize) as u64,
-        SYS_OPEN => open(first as *const u8, third as usize) as u64,
+        SYS_OPEN => open(first as *const u8) as u64,
+        SYS_OPENAT => open(second as *const u8) as u64,
+        SYS_SENDFILE => sendfile(first, second, third as usize) as u64,
         SYS_CLOSE => close(first) as u64,
         SYS_FSTAT => fstat(first, second as *mut u8) as u64,
         SYS_MMAP => mmap(second as usize) as u64,
         SYS_BRK => brk(first),
         SYS_GETPID => crate::process::current(),
-        SYS_STAT | SYS_LSTAT => stat(first as *const u8, third as usize, second as *mut u8) as u64,
-        SYS_NEWFSTATAT => stat(second as *const u8, third as usize, first as *mut u8) as u64,
+        SYS_STAT | SYS_LSTAT => {
+            stat(first as *const u8, c_string(first as *const u8).1, second as *mut u8) as u64
+        }
+        SYS_NEWFSTATAT => {
+            let length = c_string(second as *const u8).1;
+            if length == 0 {
+                fstat(first, third as *mut u8) as u64
+            } else {
+                stat(second as *const u8, length, third as *mut u8) as u64
+            }
+        }
         SYS_MUNMAP => 0,
         SYS_GETCWD => getcwd(first as *mut u8, second as usize),
         SYS_GETTIMEOFDAY => gettimeofday(first as *mut u8),
         SYS_CLOCK_GETTIME => clock_gettime(second as *mut u8),
         SYS_GETDENTS64 => getdents64(first, second as *mut u8, third as usize) as u64,
-        SYS_EXECVE => execve(first as *const u8, third as usize),
+        SYS_EXECVE => execve(first as *const u8, c_string(first as *const u8).1),
         SYS_WAIT4 => {
             let pid = crate::process::wait(context, first as i64, second);
             if pid == crate::process::NO_CHILD {
@@ -368,8 +381,40 @@ fn getdents64(fd: u64, buffer: *mut u8, count: usize) -> i64 {
     }
 }
 
-fn open(path: *const u8, length: usize) -> i64 {
-    let name = unsafe { core::slice::from_raw_parts(path, length.min(64)) };
+/// Reads a C string from a program's memory: up to the byte that ends it.
+fn c_string(at: *const u8) -> (&'static [u8], usize) {
+    let mut length = 0;
+    while length < 64 {
+        let byte = unsafe { core::ptr::read_volatile(at.add(length)) };
+        if byte == 0 {
+            break;
+        }
+        length += 1;
+    }
+    (unsafe { core::slice::from_raw_parts(at, length) }, length)
+}
+
+/// Copies from one open file to another, which is how `cat` writes what it read.
+fn sendfile(out_fd: u64, in_fd: u64, count: usize) -> i64 {
+    let mut buffer = [0u8; 512];
+    let mut total = 0usize;
+    while total < count {
+        let want = (count - total).min(buffer.len());
+        let got = read(in_fd, buffer.as_mut_ptr(), want);
+        if got <= 0 {
+            break;
+        }
+        let wrote = write(out_fd, buffer.as_ptr(), got as usize);
+        if wrote <= 0 {
+            break;
+        }
+        total += wrote as usize;
+    }
+    total as i64
+}
+
+fn open(path: *const u8) -> i64 {
+    let name = c_string(path).0;
     let name = core::str::from_utf8(name).unwrap_or("");
     let name = name.strip_prefix('/').unwrap_or(name);
     let Some(index) = fs::resolve(name) else {

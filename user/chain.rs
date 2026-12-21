@@ -8,7 +8,7 @@ use core::arch::asm;
 
 const MESSAGE: &[u8] = b"chain: exec /hello\n";
 const FAILED: &[u8] = b"chain: exec failed\n";
-const PATH: &[u8] = b"/hello";
+const PATH: &[u8] = b"/hello\0";
 
 #[inline(always)]
 unsafe fn syscall3(number: u64, first: u64, second: u64, third: u64) -> i64 {
