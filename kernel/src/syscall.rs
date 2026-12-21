@@ -1080,27 +1080,26 @@ fn pipe_read(context: &mut crate::process::Context, fd: u64, buffer: *mut u8, co
         return EBADF;
     };
     let at = pipes();
-    loop {
-        let pipe = unsafe { &mut *at.add(which) };
-        if pipe.head != pipe.tail {
-            let mut copied = 0;
-            while copied < count && pipe.head != pipe.tail {
-                let byte = pipe.buffer[pipe.tail];
-                unsafe { core::ptr::write_volatile(buffer.add(copied), byte) };
-                pipe.tail = (pipe.tail + 1) % PIPE_SIZE;
-                copied += 1;
-            }
-            crate::process::wake_waiters();
-            return copied as i64;
+    let pipe = unsafe { &mut *at.add(which) };
+    if pipe.head != pipe.tail {
+        let mut copied = 0;
+        while copied < count && pipe.head != pipe.tail {
+            let byte = pipe.buffer[pipe.tail];
+            unsafe { core::ptr::write_volatile(buffer.add(copied), byte) };
+            pipe.tail = (pipe.tail + 1) % PIPE_SIZE;
+            copied += 1;
         }
-        // Nothing in it and nobody left to write: the end of the data.
-        if pipe.writers == 0 {
-            return 0;
-        }
-        // The call starts again when this process is woken.
-        context.rip -= 2;
-        crate::process::block(context)
+        crate::process::wake_waiters();
+        return copied as i64;
     }
+    // Nothing in it and nobody left to write: the end of the data.
+    if pipe.writers == 0 {
+        return 0;
+    }
+    // Someone is still writing: wait, and start this call again when there is
+    // something to read.
+    context.rip -= 2;
+    crate::process::block(context)
 }
 
 fn pipe_write(
