@@ -423,7 +423,7 @@ SESSIONS = [
         "expect": [],
         "reboot": {
             "expect": [
-                "FS: kept.txt 3 bytes: hi",
+                "FS: kept.txt 5 bytes: kept",
             ],
             "absent": [
                 "FS: 23 entries",
