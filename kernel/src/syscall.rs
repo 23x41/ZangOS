@@ -506,8 +506,14 @@ fn write(context: &mut crate::process::Context, fd: u64, buffer: *const u8, coun
     if pipe_of(fd).is_some() {
         return pipe_write(context, fd, buffer, count);
     }
-    if fd != 1 && fd != 2 && !is_terminal(fd) {
+    // A program that has put a file on descriptor 1 writes into that file: the
+    // terminal is only what those descriptors mean when nothing is open on
+    // them. This is what makes a redirection work at all.
+    if !is_terminal(fd) && is_open(fd) {
         return write_file(fd, buffer, count);
+    }
+    if fd != 1 && fd != 2 && !is_terminal(fd) {
+        return EBADF;
     }
     for index in 0..count {
         let byte = unsafe { core::ptr::read_volatile(buffer.add(index)) };
@@ -1022,7 +1028,7 @@ fn fstat(fd: u64, buffer: *mut u8) -> i64 {
     // The terminal is a character device, and a program that asks what its
     // input is deserves a real answer: a program that cannot ask about its
     // standard input treats it as something it cannot use.
-    if fd <= 2 || is_terminal(fd) {
+    if (fd <= 2 && !is_open(fd)) || is_terminal(fd) {
         let stat = unsafe { core::slice::from_raw_parts_mut(buffer, 144) };
         for byte in stat.iter_mut() {
             *byte = 0;
