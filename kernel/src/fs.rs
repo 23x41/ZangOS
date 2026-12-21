@@ -237,7 +237,8 @@ fn next_free() -> u32 {
         if file.is_dir() {
             continue;
         }
-        let sectors = file.size.max(disk::SECTOR_SIZE).div_ceil(disk::SECTOR_SIZE);
+        let sector = disk::SECTOR_SIZE as u32;
+        let sectors = file.size.max(sector).div_ceil(sector);
         end = end.max(file.lba + sectors);
     }
     end
