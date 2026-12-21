@@ -179,7 +179,10 @@ pub fn stop(context: &Context, status: i64) -> ! {
         }
         unsafe {
             let at = paging::physical(&parent.space, parent.status_at);
-            core::ptr::write_volatile(at as *mut i32, encode(status));
+            // A stopped status is already in the shape a waiting parent reads:
+            // the signal above, 0x7f below. It is not an exit status, so it is
+            // not packed the way one is.
+            core::ptr::write_volatile(at as *mut i32, status as i32);
             let back = entry(other);
             (*back).waiting = false;
             (*back).context.rax = me.pid;
@@ -385,7 +388,7 @@ pub fn wait(context: &Context, wanted: i64, status_at: u64) -> u64 {
         unsafe {
             let parent = entry(running());
             (*parent).waiting = false;
-            core::ptr::write_volatile(status_at as *mut i32, encode(child.status));
+            core::ptr::write_volatile(status_at as *mut i32, child.status as i32);
         }
         return child.pid;
     }
