@@ -6,7 +6,7 @@
 //! port, and reads keys from the PS/2 keyboard.
 
 use crate::arch::{gdt, interrupts, keyboard, paging, pic, stack, timer, usermode};
-use crate::drivers::{disk, serial, vga};
+use crate::drivers::{ata::disk, tty::serial, video::console::vga};
 use crate::fs;
 use crate::fs::elf;
 use crate::kernel::process;

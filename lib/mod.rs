@@ -2,7 +2,7 @@
 //!
 //! Linux's `lib/` is the same idea: code that is not a subsystem of its own.
 
-use crate::drivers::{serial, vga};
+use crate::drivers::{tty::serial, video::console::vga};
 
 /// Writes to the screen and to the serial port at the same time, so what a
 /// person sees and what the boot test reads are the same text.
