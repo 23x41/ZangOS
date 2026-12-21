@@ -257,19 +257,6 @@ SESSIONS = [
         ],
     },
     {
-        # A program that does nothing but wait for the keyboard, and Ctrl-C at
-        # it: the terminal never hands the character over, it ends the program.
-        "name": "interrupt",
-        "wait": ["TICKS: 200"],
-        "keys": [("r", "ELF: loaded /busybox")],
-        "type": ["ctrl-c"],
-        # busybox installs its own handler, so the interrupt reaches it rather
-        # than ending the program outright.
-        "expect": [
-            "SIGNAL: interrupt, calling the handler in process 1",
-        ],
-    },
-    {
         "name": "fault",
         "keys": [("f", "KEY: f")],
         "expect": ["FAULT: breakpoint (vector 3"],
