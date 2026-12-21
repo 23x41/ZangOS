@@ -3,8 +3,9 @@
 [![verify](https://github.com/SrkianFardin25/ZangOS/actions/workflows/verify.yml/badge.svg)](https://github.com/SrkianFardin25/ZangOS/actions/workflows/verify.yml)
 
 ZangOS is our own operating system, written from scratch in Rust. Its compatibility target is the
-current Linux LTS line, kernel 6.18: the aim is that real Linux programs run on ZangOS, and that we
-can compare it with Linux on boot time and syscall latency instead of guessing.
+current Linux stable line, kernel 7.3.10 (released 2026-12-19, per kernel.org): the aim is that real
+Linux programs run on ZangOS, and that we can compare it with Linux on boot time and syscall latency
+instead of guessing.
 
 (Zang, ज़ंग, is the word for rust. The name is the language, not a claim about the kernel.)
 
@@ -89,7 +90,7 @@ Four keys do something:
 
 | | |
 | --- | --- |
-| Reference kernel | Linux 6.18 LTS (6.18.69 at the time of writing, per kernel.org; supported to Dec 2028) |
+| Reference kernel | Linux 7.3.10, the current stable (per kernel.org at the time of writing); the tree under `kernel/src/arch/` follows its `arch/x86/` layout |
 | Language | Rust, `no_std` |
 | Architecture | x86-64 first. Other architectures are out of scope for now |
 | Boot | BIOS from a disk image today; UEFI on real hardware is the next boot target |

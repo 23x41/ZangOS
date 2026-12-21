@@ -6,6 +6,24 @@ new folder under `kernel/src/arch/`, chosen in `kernel/src/arch/mod.rs`, that
 provides the items below. Nothing outside `arch/` contains assembly or writes to
 a hardware port.
 
+The folders follow Linux 7.3.10's `arch/x86/` layout, so a reader who knows that
+tree knows where to look here:
+
+| Folder | What lives there | Where it is in Linux 7.3.10 |
+| --- | --- | --- |
+| `boot/` | the boot sector, the second stage, the jump into Rust | `arch/x86/boot/` |
+| `entry/` | the system-call entry, entering and resuming a program | `arch/x86/entry/` |
+| `include/` | what the generic kernel sees: `Context`, the `abi` numbers | `arch/x86/include/` |
+| `kernel/` | GDT and TSS, traps, the interrupt controller, the timer, the keyboard, the starting stack | `arch/x86/kernel/` |
+| `lib/` | how a port is read and written | `arch/x86/lib/` |
+| `mm/` | the address space, its page tables and the boot tables | `arch/x86/mm/` |
+
+The layout was taken from the 7.3.10 tarball itself (24 directories and 10 files
+at the top of `arch/x86/`, 1409 files in it). The directories Linux has for
+subsystems this kernel does not have yet (`kvm/`, `xen/`, `hyperv/`, `um/` and
+the rest) are not here, and neither are `math-emu/` or `ras/`, which 7.3.10 no
+longer has.
+
 ## What a new architecture has to provide
 
 The names are the interface `kernel/src/arch/mod.rs` re-exports; a port may
