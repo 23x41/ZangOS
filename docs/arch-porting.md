@@ -83,8 +83,10 @@ because a page table is a shape the instruction set defines.
 
 ### `port` - the way a device is spoken to
 
-- `inb`, `outb`, `inw`, `outw`. Only the drivers use these (`disk`, `serial`,
-  `vga`); the rest of the kernel never touches a port.
+- `inb`, `outb`, `inw`, `outw` (how a port is read and written), and `Port`, a
+  device's register window with `read`, `write`, `read16` and `write16`. A
+  driver names the port it means with a `Port` and never calls a bare port
+  function: the functions themselves exist only in this module.
 
 ### `timer` - the clock the scheduler runs on
 
@@ -126,7 +128,7 @@ places a second architecture would have to look at:
   width.
 - **The device drivers in `kernel/src/drivers/`** (the ATA disk, the COM1 serial
   port and the 0xB8000 text buffer) are the only code outside `arch/` that
-  touches a port, and they reach it through `crate::arch::port`. They are not in
+  touches a device, and they reach it through `crate::arch::port::Port`. They are not in
   `arch/` because a disk and a screen are devices rather than the instruction
   set, but a machine without port-mapped I/O would have to provide different
   drivers behind the same functions (`disk::read_sector`, `serial::write_byte`,
