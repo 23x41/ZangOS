@@ -201,6 +201,14 @@ SESSIONS = [
         ],
     },
     {
+        "name": "applet-argv0",
+        "wait": ["TICKS: 200"],
+        "keys": [("m", "ELF: loaded /busybox")],
+        "expect": [
+            "readme.txt",
+        ],
+    },
+    {
         "name": "fault",
         "keys": [("f", "KEY: f")],
         "expect": ["FAULT: breakpoint (vector 3"],
