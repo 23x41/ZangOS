@@ -181,6 +181,10 @@ pub extern "C" fn kmain() -> ! {
             if name.is(b'n') {
                 run_program_with("busybox", &["busybox", "sh", "-c", "ls /docs"]);
             }
+            if name.is(b'j') {
+                // A copy of a descriptor, used after the original is closed.
+                run_program("dup");
+            }
             if name.is(b'h') {
                 // A program with no handler, so an interrupt's default action
                 // is what has to happen to it.

@@ -21,7 +21,7 @@ BOOT_LINES = [
     "IDT: loaded, 48 vectors (32 exceptions, 16 interrupts)",
     "timer: 100 Hz, keyboard on interrupt",
     "DISK: sector 0 read, signature 55aa at 510",
-    "FS: 21 entries on the disk",
+    "FS: 22 entries on the disk",
     "FS: docs/ is a directory",
     "FS: docs/readme.txt 39 bytes: docs/readme.txt: a file in a directory",
     "FS: hello.txt 18 bytes: hello from ZangOS",
@@ -266,6 +266,25 @@ SESSIONS = [
         "expect": [
             "plain: waiting with no handler",
             "SIGNAL: interrupt, process 1 ends",
+        ],
+        "absent": [
+            "unknown number",
+        ],
+    },
+    {
+        # A descriptor is copied, the copy is read through, the original is
+        # closed, and the copy still reads: the copy is a descriptor, not a
+        # second open of the file.
+        "name": "dupfd",
+        "wait": ["TICKS: 200"],
+        "keys": [("j", "ELF: loaded /dup")],
+        "expect": [
+            "dup: opened /motd.txt on 3",
+            "dup: the copy is 4",
+            "dup: the copy read 20 bytes: ZangOS 0.1 - read fr",
+            "dup: after closing the original, the copy read 20 bytes: om the disk, not bak",
+            "dup: ok",
+            "SYSCALL: exit(0) from ring 3",
         ],
         "absent": [
             "unknown number",
