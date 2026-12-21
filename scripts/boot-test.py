@@ -22,7 +22,7 @@ BOOT_LINES = [
     "IDT: loaded, 48 vectors (32 exceptions, 16 interrupts)",
     "timer: 100 Hz, keyboard on interrupt",
     "DISK: sector 0 read, signature 55aa at 510",
-    "FS: 28 entries on the disk",
+    "FS: 29 entries on the disk",
     "FS: docs/ is a directory",
     "FS: docs/readme.txt 39 bytes: docs/readme.txt: a file in a directory",
     "FS: hello.txt 18 bytes: hello from ZangOS",
@@ -426,7 +426,7 @@ SESSIONS = [
                 "FS: kept.txt 5 bytes: kept",
             ],
             "absent": [
-                "FS: 28 entries",
+                "FS: 29 entries",
             ],
         },
     },
@@ -518,9 +518,33 @@ SESSIONS = [
         ],
         "reboot": {
             "expect": [
-                "FS: grown.txt 5000 bytes",
+                "FS: grown.txt 5000 bytes, not text",
             ],
         },
+    },
+    {
+        # A command the shell forks, with its output redirected: the bytes go
+        # into the file, not to the terminal. A builtin could do this before;
+        # a program could not, because an exec closed every descriptor.
+        "name": "redirect-exec",
+        "wait": ["TICKS: 200"],
+        "keys": [("q", "ELF: loaded /busybox")],
+        "type": [
+            "e", "c", "h", "o", "spc", "h", "e", "l", "l", "o", "spc",
+            "shift-dot", "spc", "s", "r", "c", "dot", "t", "x", "t", "ret",
+            "c", "a", "t", "spc", "s", "r", "c", "dot", "t", "x", "t", "spc",
+            "shift-dot", "spc", "d", "s", "t", "dot", "t", "x", "t", "ret",
+            "w", "c", "spc", "minus", "c", "spc", "d", "s", "t", "dot",
+            "t", "x", "t", "ret",
+        ],
+        "expect": [
+            "6 dst.txt",
+        ],
+        "absent": [
+            "not found",
+            "can't create",
+            "Permission denied",
+        ],
     },
     {
         "name": "fault",
