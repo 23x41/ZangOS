@@ -24,14 +24,28 @@ ENTRY = 32  # name, first sector, size, parent directory, kind
 ROOT = 0xFFFFFFFF  # the parent of everything at the top
 KIND_FILE = 0
 KIND_DIRECTORY = 1
+KIND_SYMLINK = 2
+# The directory is two sectors, so there is room for the files and the links.
+DIRECTORY_BYTES = 2 * SECTOR
 FILES = [
     ("hello.txt", b"hello from ZangOS\n"),
     ("motd.txt", b"ZangOS 0.1 - read from the disk, not baked into the kernel\n"),
     ("scratch.txt", b""),
 ]
-# A directory and a file inside it, so a path with a directory in it resolves.
+# A directory and a file inside it, so a path with a directory in it resolves,
+# and a directory of links to the one multi-call binary, so a shell can find an
+# applet by name the way it expects to.
 DIRECTORIES = [
-    ("docs", ROOT, [("readme.txt", b"docs/readme.txt: a file in a directory\n")]),
+    ("docs", ROOT, [("readme.txt", b"docs/readme.txt: a file in a directory\n", KIND_FILE)]),
+    (
+        "bin",
+        ROOT,
+        [
+            ("ls", b"/busybox", KIND_SYMLINK),
+            ("cat", b"/busybox", KIND_SYMLINK),
+            ("echo", b"/busybox", KIND_SYMLINK),
+        ],
+    ),
 ]
 
 
@@ -47,22 +61,22 @@ def add_filesystem(image: bytearray) -> int:
     for name, parent, children in DIRECTORIES:
         entries.append((name, b"", parent, KIND_DIRECTORY))
         here = len(entries) - 1
-        for child, contents in children:
-            entries.append((child, contents, here, KIND_FILE))
-    if 8 + len(entries) * ENTRY > SECTOR:
+        for child, contents, kind in children:
+            entries.append((child, contents, here, kind))
+    if 8 + len(entries) * ENTRY > DIRECTORY_BYTES:
         raise SystemExit(f"{len(entries)} entries do not fit in the directory sector")
 
-    directory = bytearray(SECTOR)
+    directory = bytearray(DIRECTORY_BYTES)
     directory[0:4] = FS_MAGIC
     directory[4:8] = len(entries).to_bytes(4, "little")
-    data_lba = FS_LBA + 1
+    data_lba = FS_LBA + DIRECTORY_BYTES // SECTOR
     for index, (name, contents, parent, kind) in enumerate(entries):
         base = 8 + index * ENTRY
         encoded = name.encode()
         if len(encoded) >= NAME:
             raise SystemExit(f"{name}: the name does not fit in {NAME} bytes")
         directory[base : base + len(encoded)] = encoded
-        if kind == KIND_FILE:
+        if kind != KIND_DIRECTORY:
             directory[base + NAME : base + NAME + 4] = data_lba.to_bytes(4, "little")
             data_lba += max(1, -(-len(contents) // SECTOR))
         directory[base + NAME + 4 : base + NAME + 8] = len(contents).to_bytes(4, "little")
@@ -71,7 +85,7 @@ def add_filesystem(image: bytearray) -> int:
 
     image.extend(directory)
     for name, contents, _parent, kind in entries:
-        if kind != KIND_FILE:
+        if kind == KIND_DIRECTORY:
             continue
         image.extend(contents)
         sectors = max(1, -(-len(contents) // SECTOR))
