@@ -431,6 +431,30 @@ SESSIONS = [
         },
     },
     {
+        # A directory made at the prompt, a file put in it and taken away again.
+        "name": "mkdir",
+        "wait": ["TICKS: 200"],
+        "keys": [("q", "ELF: loaded /busybox")],
+        "type": [
+            "m", "k", "d", "i", "r", "spc", "slash", "w", "o", "r", "k", "ret",
+            "c", "d", "spc", "slash", "w", "o", "r", "k", "ret",
+            "e", "c", "h", "o", "spc", "n", "o", "t", "e", "spc",
+            "shift-dot", "spc", "n", "o", "t", "e", "dot", "t", "x", "t", "ret",
+            "l", "s", "ret",
+            "r", "m", "spc", "n", "o", "t", "e", "dot", "t", "x", "t", "ret",
+            "l", "s", "ret",
+        ],
+        "expect": [
+            "/work #",
+            "note.txt",
+        ],
+        "absent": [
+            "unknown number",
+            "can't create",
+            "Read-only",
+        ],
+    },
+    {
         "name": "fault",
         "keys": [("f", "KEY: f")],
         "expect": ["FAULT: breakpoint (vector 3"],

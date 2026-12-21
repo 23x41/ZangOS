@@ -20,7 +20,7 @@ const ROOT: u32 = u32::MAX;
 pub const ROOT_INDEX: usize = usize::MAX;
 pub const ROOT_ID: u32 = ROOT;
 /// A directory entry's kind; a file is 0.
-const KIND_DIRECTORY: u32 = 1;
+pub const KIND_DIRECTORY: u32 = 1;
 /// A link: the entry's data is the path it stands for.
 const KIND_SYMLINK: u32 = 2;
 pub const MAX_FILES: usize = 32;
@@ -277,6 +277,38 @@ pub fn create(name: &str, parent: u32, kind: u32) -> Result<usize, &'static str>
     }
     save_directory()?;
     Ok(count)
+}
+
+/// Removes an entry. A directory that still has something in it is not removed,
+/// the way every other system refuses it.
+pub fn remove(index: usize) -> Result<(), &'static str> {
+    let Some(file) = get(index) else {
+        return Err("no such file");
+    };
+    if file.is_dir() {
+        for at in 0..unsafe { COUNT } {
+            if at != index && get(at).map(|entry| entry.parent) == Some(index as u32) {
+                return Err("the directory is not empty");
+            }
+        }
+    }
+    let count = unsafe { COUNT };
+    unsafe {
+        let files = core::ptr::addr_of_mut!(FILES) as *mut File;
+        for at in index..count - 1 {
+            files.add(at).write(*files.add(at + 1));
+        }
+        COUNT = count - 1;
+        // The directory is a list of entries whose parents are entry numbers, so
+        // everything after the hole moves down by one.
+        for at in 0..COUNT {
+            let entry = files.add(at);
+            if (*entry).parent > index as u32 {
+                (*entry).parent -= 1;
+            }
+        }
+    }
+    save_directory()
 }
 
 /// Empties a file, for a program that opens it to write it again.
