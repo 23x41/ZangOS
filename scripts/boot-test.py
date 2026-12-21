@@ -229,6 +229,18 @@ SESSIONS = [
             "not found",
             "can't",
             "Function not implemented",
+            "unknown number",
+        ],
+    },
+    {
+        # A program that does nothing but wait for the keyboard, and Ctrl-C at
+        # it: the terminal never hands the character over, it ends the program.
+        "name": "interrupt",
+        "wait": ["TICKS: 200"],
+        "keys": [("r", "ELF: loaded /busybox")],
+        "type": ["a", "b", "ctrl-c"],
+        "expect": [
+            "SIGNAL: interrupt, process 1 ends",
         ],
     },
     {

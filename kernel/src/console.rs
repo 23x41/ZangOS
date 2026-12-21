@@ -16,6 +16,8 @@ const ENTER: u8 = 0x1c;
 const BACKSPACE: u8 = 0x0e;
 const LEFT_SHIFT: u8 = 0x2a;
 const RIGHT_SHIFT: u8 = 0x36;
+const LEFT_CTRL: u8 = 0x1d;
+const C: u8 = 0x2e;
 
 struct Console {
     bytes: [u8; LINE_MAX],
@@ -25,6 +27,9 @@ struct Console {
     canonical: bool,
     echo: bool,
     shift: bool,
+    control: bool,
+    interrupt: bool,
+    escape: u8,
 }
 
 static mut CONSOLE: Console = Console {
@@ -35,6 +40,9 @@ static mut CONSOLE: Console = Console {
     canonical: true,
     echo: true,
     shift: false,
+    control: false,
+    interrupt: false,
+    escape: 0,
 };
 
 /// Whether the program wants a line at a time and its characters echoed, as
@@ -51,7 +59,7 @@ pub fn set_mode(canonical: bool, echo: bool) {
 /// until there is something to return: the program waits on the keyboard.
 pub fn read(buffer: *mut u8, count: usize) -> i64 {
     loop {
-        poll();
+        interrupt_now();
         let console = unsafe { &mut *core::ptr::addr_of_mut!(CONSOLE) };
         if console.complete {
             let available = console.length - console.taken;
@@ -78,6 +86,48 @@ pub fn read(buffer: *mut u8, count: usize) -> i64 {
     }
 }
 
+/// Watches what a program writes, for the one sequence the terminal has to
+/// answer: a program asks where the cursor is with `ESC [ 6 n`, and a terminal
+/// answers by putting a report back into the input, as if it had been typed.
+/// A line editor will not hand a line over until that answer arrives.
+pub fn output(byte: u8) {
+    let console = unsafe { &mut *core::ptr::addr_of_mut!(CONSOLE) };
+    console.escape = match (console.escape, byte) {
+        (0, 0x1b) => 1,
+        (1, b'[') => 2,
+        (2, b'6') => 3,
+        (3, b'n') => {
+            reply(b"\x1b[1;1R");
+            0
+        }
+        _ => 0,
+    };
+}
+
+/// Puts bytes into what the program will read next.
+fn reply(bytes: &[u8]) {
+    for byte in bytes {
+        push(*byte);
+    }
+}
+
+/// Ends the program in front of the terminal if an interrupt was typed, the way
+/// the default action of a signal does: the program never sees the character,
+/// and the shell that started it gets its exit status.
+pub fn interrupt_now() {
+    poll();
+    let console = unsafe { &mut *core::ptr::addr_of_mut!(CONSOLE) };
+    if !console.interrupt {
+        return;
+    }
+    console.interrupt = false;
+    crate::print_line(&format_args!(
+        "SIGNAL: interrupt, process {} ends",
+        crate::process::current()
+    ));
+    crate::process::exit(130)
+}
+
 /// Whether a program can read something right now without waiting.
 pub fn available() -> bool {
     poll();
@@ -92,7 +142,17 @@ pub fn poll() {
         match scancode {
             LEFT_SHIFT | RIGHT_SHIFT => console.shift = true,
             0xaa | 0xb6 => console.shift = false,
+            LEFT_CTRL => console.control = true,
+            0x9d => console.control = false,
             _ if scancode & 0x80 != 0 => {}
+            // Ctrl-C is the interrupt: the terminal never hands the character
+            // to the program, it signals the job in front of it.
+            C if console.control => {
+                console.interrupt = true;
+                if console.echo {
+                    write(b"^C\n");
+                }
+            }
             BACKSPACE => {
                 if console.canonical {
                     if console.length > console.taken {
