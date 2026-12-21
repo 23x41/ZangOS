@@ -7,16 +7,16 @@
 //! think they live at 4 MiB.
 
 pub const WINDOW: u64 = 0x40_0000; // where a program is linked
-pub const WINDOW_BYTES: u64 = 0x60_0000;
-const WINDOW_SIZE: u64 = WINDOW_BYTES; // 6 MiB of memory behind that address:
-                                       // program, heap and mmap
+pub const WINDOW_BYTES: u64 = 0x80_0000;
+const WINDOW_SIZE: u64 = WINDOW_BYTES; // 8 MiB behind that address: the
+                                       // program, its heap and its mmap
 const PAGE: u64 = 4096;
 
-// Frames start above the kernel and are allocated 6 MiB at a time, so a
-// process window never lands inside the 4-10 MiB range the program occupies:
-// the kernel can still reach a window's memory by its physical address, which
-// is what the loader copies through.
-const FRAME_START: u64 = 0x0080_0000; // 8 MiB: the kernel ends well below this
+// Frames start above the kernel and are allocated a whole window at a time, so
+// a window never lands inside the 4-12 MiB range a program occupies: the kernel
+// can still reach a window's memory by its physical address, which is what the
+// loader copies through.
+const FRAME_START: u64 = 0x00C0_0000; // 12 MiB: the kernel ends well below this
 const FRAME_END: u64 = 0x0400_0000; // 64 MiB
 
 const PRESENT: u64 = 0x1;

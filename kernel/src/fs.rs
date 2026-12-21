@@ -16,7 +16,9 @@ const ROOT: u32 = u32::MAX;
 /// A directory entry's kind; a file is 0.
 const KIND_DIRECTORY: u32 = 1;
 pub const MAX_FILES: usize = 20;
-const MAX_CONTENTS: usize = 16384;
+/// The largest program the loader can hold. A static busybox is around a
+/// megabyte, so this is well above what the loader needed before.
+const MAX_CONTENTS: usize = 4 * 1024 * 1024;
 
 #[derive(Clone, Copy)]
 pub struct File {
