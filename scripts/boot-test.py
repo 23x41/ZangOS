@@ -231,9 +231,9 @@ SESSIONS = [
             "readme.txt",
             "docs/readme.txt: a file in a directory",
             "hi",
-            # The pipeline's two programs, one writing into the pipe and one
-            # reading out of it.
-            "ls: /docs",
+            # The pipeline's second program: cat started with no file at all,
+            # so what it printed came through the pipe.
+            "EXEC: bin/cat at entry",
         ],
         # Four commands in one session, typed at the keyboard, with the shell
         # asking for the terminal and for what is readable before each read.
