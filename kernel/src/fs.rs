@@ -153,7 +153,13 @@ pub fn resolve_in(path: &str, start: u32) -> Option<usize> {
         parent = index as u32;
         found = Some(index);
     }
-    Some(found.unwrap_or(ROOT_INDEX))
+    // A path with no parts in it - "." or "" - is the directory it started in,
+    // which is what a program means when it opens its own working directory.
+    Some(found.unwrap_or(if parent == ROOT {
+        ROOT_INDEX
+    } else {
+        parent as usize
+    }))
 }
 
 /// Finds a name in one directory.
