@@ -1,6 +1,7 @@
 # How ZangOS is worked on
 
-ZangOS is our own operating system, written from scratch in Rust, with the current Linux LTS line
+ZangOS is our own operating system, written from scratch in Rust, with the current Linux stable line
+(7.3.10)
 as the compatibility target: a real Linux program should run on it without being rebuilt. These
 rules are the contract for anyone, human or agent, committing here.
 

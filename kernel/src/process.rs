@@ -7,7 +7,7 @@
 
 use crate::arch::paging::{self, Space};
 
-pub use crate::arch::context::Context;
+pub use crate::arch::Context;
 
 const NO_CONTEXT: Context = Context {
     rax: 0,
