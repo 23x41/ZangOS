@@ -81,12 +81,13 @@ pub fn dispatch(number: u64, context: &mut crate::process::Context) -> u64 {
     let first = context.rdi;
     let second = context.rsi;
     let third = context.rdx;
+    let fourth = context.r10;
     match number {
         SYS_WRITE => write(first, second as *const u8, third as usize) as u64,
         SYS_READ => read(first, second as *mut u8, third as usize) as u64,
         SYS_OPEN => open(first as *const u8) as u64,
         SYS_OPENAT => open(second as *const u8) as u64,
-        SYS_SENDFILE => sendfile(first, second, third as usize) as u64,
+        SYS_SENDFILE => sendfile(first, second, fourth as usize) as u64,
         SYS_WRITEV => writev(first, second as *const u8, third as usize) as u64,
         SYS_FCNTL => 0,
         SYS_CLOSE => close(first) as u64,

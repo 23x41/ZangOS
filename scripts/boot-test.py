@@ -267,6 +267,16 @@ def session(image: str, artifacts: str, spec: dict) -> tuple:
                             if not wait_for(serial_path, line, 15):
                                 failure = f"missing from the serial log: {line!r}"
                                 break
+                    # An expectation has to hold after the program was started,
+                    # not just anywhere in the log: our own boot listing prints
+                    # many of the same words.
+                    if not failure and spec["keys"]:
+                        log = read(serial_path)
+                        after = log.rsplit("KEY:", 1)[-1]
+                        for line in spec["expect"]:
+                            if line not in after:
+                                failure = f"missing after the key was typed: {line!r}"
+                                break
                     # Lines a session must not contain: an applet that says it
                     # could not find a file has not been shown to work.
                     if not failure:
