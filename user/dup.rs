@@ -88,6 +88,7 @@ pub extern "C" fn _start() -> ! {
         write(b"\ndup: ok\n");
         syscall3(60, 0, 0, 0);
     }
+    loop {}
 }
 
 #[panic_handler]
