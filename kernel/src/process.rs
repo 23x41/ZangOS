@@ -405,8 +405,15 @@ pub fn wait(context: &Context, wanted: i64, status_at: u64) -> u64 {
         found.get_or_insert(index);
     }
     let Some(index) = found else {
+        crate::print_line(&format_args!("WAIT: no child of {}", me));
         return NO_CHILD;
     };
+    crate::print_line(&format_args!(
+        "WAIT: child {} exited {} stopped {}",
+        unsafe { (*entry(index)).pid },
+        unsafe { (*entry(index)).exited },
+        unsafe { (*entry(index)).stopped }
+    ));
     let child = unsafe { *entry(index) };
     if child.stopped {
         unsafe {
