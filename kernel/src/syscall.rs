@@ -196,6 +196,10 @@ fn execve(path: *const u8, length: usize, argv: u64) -> u64 {
     match crate::elf::load(index, &crate::process::space()) {
         Ok(loaded) => {
             reset();
+            // The old program's thread pointer points into memory the new
+            // program has just overwritten. A new program starts with none and
+            // sets its own, which is what a fresh start looks like.
+            crate::usermode::set_fs_base(0);
             let space = crate::process::space();
             let stack = crate::stack::build(
                 Some(&space),
