@@ -31,7 +31,7 @@ implement them however its machine works. `arch/mod.rs` is the one file that
 names an architecture: it picks the folder and re-exports it, and it is the only
 file in the kernel with a `target_arch` condition.
 
-The boot page tables and the `PageTable` type are in `arch/x86_64/paging.rs`,
+The boot page tables and the `PageTable` type are in `arch/x86_64/mm/paging.rs`,
 because a page table is a shape the instruction set defines.
 
 ### `abi` - the system-call numbers and where the arguments arrive

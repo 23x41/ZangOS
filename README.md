@@ -41,8 +41,12 @@ What works today, checked on every push by `./x test`:
   enters it in ring 3. The program is a real Linux executable, built for Linux with the Linux
   system-call ABI.
 
-What is not built yet: UEFI boot, writing to the disk, directories, more than two system calls,
-processes, a shell. One small Linux binary runs; busybox does not yet.
+What works today, each proved by a boot session: 60 system calls; processes with fork, exec and a
+scheduler; pipes; signals, including Ctrl-C and Ctrl-Z with `fg`; a filesystem that can be written
+(files that grow, directories, `unlink`, `rename`, symlinks); a terminal with job control; and
+busybox, whose applets and `sh` run from the disk. What is not built yet: UEFI boot, dynamic
+binaries (there is no `ld.so`), networking, permissions (a file has no mode and no owner yet), and
+any architecture other than x86-64.
 
 ## Verify it yourself
 
