@@ -190,6 +190,12 @@ pub fn dispatch(number: u64, context: &mut crate::process::Context) -> u64 {
         SYS_NANOSLEEP => nanosleep(first as *const u8) as u64,
         SYS_EXECVE => execve(first as *const u8, c_string(first as *const u8).1, second),
         SYS_WAIT4 => {
+            crate::print_line(&format_args!(
+                "WAIT: process {} waits for {} flags 0x{:x}",
+                crate::process::current(),
+                first as i64,
+                third
+            ));
             let pid = crate::process::wait(context, first as i64, second);
             if pid == crate::process::NO_CHILD {
                 ECHILD as u64
