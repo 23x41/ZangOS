@@ -6,8 +6,8 @@
 
 use core::arch::asm;
 
-const DOCS: &[u8] = b"/docs";
-const ROOT: &[u8] = b"/";
+const DOCS: &[u8] = b"/docs\0";
+const ROOT: &[u8] = b"/\0";
 const SIZE: usize = 512;
 static mut BUFFER: [u8; SIZE] = [0; SIZE];
 
@@ -93,7 +93,7 @@ fn list(path: &[u8], label: &[u8]) -> i64 {
             }
             print(b" ");
             print(&name[..length]);
-            print(if kind == 4 { b"/" } else { b"" });
+            print(if kind == 4 { b"/\0" } else { b"" });
             total += 1;
             at += record;
         }

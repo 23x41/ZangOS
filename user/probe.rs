@@ -11,7 +11,7 @@ static mut NUMBER: [u8; 24] = [0; 24];
 static mut STAT: [u8; 144] = [0; 144];
 static mut UTS: [u8; 390] = [0; 390];
 
-const PATH: &[u8] = b"/motd.txt";
+const PATH: &[u8] = b"/motd.txt\0";
 
 #[inline(always)]
 unsafe fn syscall3(number: u64, first: u64, second: u64, third: u64) -> i64 {

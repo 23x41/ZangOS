@@ -171,6 +171,9 @@ pub extern "C" fn kmain() -> ! {
             if name.is(b'x') {
                 run_program_with("busybox", &["busybox", "ls", "/docs"]);
             }
+            if name.is(b'i') {
+                run_program_with("busybox", &["busybox", "cat", "/docs/readme.txt"]);
+            }
         }
 
         let ticks = timer::ticks();

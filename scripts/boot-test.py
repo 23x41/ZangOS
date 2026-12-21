@@ -167,7 +167,24 @@ SESSIONS = [
         "keys": [("x", "ELF: loaded /busybox")],
         "expect": [
             "readme.txt",
-            "SYSCALL: exit",
+        ],
+        "absent": [
+            "No such file or directory",
+            "unknown number",
+            "exit_group(1)",
+        ],
+    },
+    {
+        "name": "cat",
+        "wait": ["TICKS: 200"],
+        "keys": [("i", "ELF: loaded /busybox")],
+        "expect": [
+            "docs/readme.txt: a file in a directory",
+            "SYSCALL: exit_group(0)",
+        ],
+        "absent": [
+            "unknown number",
+            "read error",
         ],
     },
     {
@@ -249,6 +266,24 @@ def session(image: str, artifacts: str, spec: dict) -> tuple:
                         for line in spec["expect"]:
                             if not wait_for(serial_path, line, 15):
                                 failure = f"missing from the serial log: {line!r}"
+                                break
+                    # An expectation has to hold after the program was started,
+                    # not just anywhere in the log: our own boot listing prints
+                    # many of the same words.
+                    if not failure and spec["keys"]:
+                        log = read(serial_path)
+                        after = log.rsplit("KEY:", 1)[-1]
+                        for line in spec["expect"]:
+                            if line not in after:
+                                failure = f"missing after the key was typed: {line!r}"
+                                break
+                    # Lines a session must not contain: an applet that says it
+                    # could not find a file has not been shown to work.
+                    if not failure:
+                        log = read(serial_path)
+                        for line in spec.get("absent", []):
+                            if line in log:
+                                failure = f"should not be in the serial log: {line!r}"
                                 break
                     sock.sendall((f"screendump {screen_path}\n").encode())
                     time.sleep(0.5)

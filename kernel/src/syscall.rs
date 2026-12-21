@@ -27,6 +27,17 @@ pub const SYS_SET_ROBUST_LIST: u64 = 273;
 pub const SYS_EXIT_GROUP: u64 = 231;
 pub const SYS_BRK: u64 = 12;
 pub const SYS_GETPID: u64 = 39;
+pub const SYS_STAT: u64 = 4;
+pub const SYS_LSTAT: u64 = 6;
+pub const SYS_MUNMAP: u64 = 11;
+pub const SYS_GETCWD: u64 = 79;
+pub const SYS_GETTIMEOFDAY: u64 = 96;
+pub const SYS_NEWFSTATAT: u64 = 262;
+pub const SYS_CLOCK_GETTIME: u64 = 228;
+pub const SYS_OPENAT: u64 = 257;
+pub const SYS_SENDFILE: u64 = 40;
+pub const SYS_WRITEV: u64 = 20;
+pub const SYS_FCNTL: u64 = 72;
 pub const SYS_GETDENTS64: u64 = 217;
 pub const SYS_FORK: u64 = 57;
 pub const SYS_EXECVE: u64 = 59;
@@ -70,17 +81,39 @@ pub fn dispatch(number: u64, context: &mut crate::process::Context) -> u64 {
     let first = context.rdi;
     let second = context.rsi;
     let third = context.rdx;
+    let fourth = context.r10;
     match number {
         SYS_WRITE => write(first, second as *const u8, third as usize) as u64,
         SYS_READ => read(first, second as *mut u8, third as usize) as u64,
-        SYS_OPEN => open(first as *const u8, third as usize) as u64,
+        SYS_OPEN => open(first as *const u8) as u64,
+        SYS_OPENAT => open(second as *const u8) as u64,
+        SYS_SENDFILE => sendfile(first, second, fourth as usize) as u64,
+        SYS_WRITEV => writev(first, second as *const u8, third as usize) as u64,
+        SYS_FCNTL => 0,
         SYS_CLOSE => close(first) as u64,
         SYS_FSTAT => fstat(first, second as *mut u8) as u64,
         SYS_MMAP => mmap(second as usize) as u64,
         SYS_BRK => brk(first),
         SYS_GETPID => crate::process::current(),
+        SYS_STAT | SYS_LSTAT => stat(
+            first as *const u8,
+            c_string(first as *const u8).1,
+            second as *mut u8,
+        ) as u64,
+        SYS_NEWFSTATAT => {
+            let length = c_string(second as *const u8).1;
+            if length == 0 {
+                fstat(first, third as *mut u8) as u64
+            } else {
+                stat(second as *const u8, length, third as *mut u8) as u64
+            }
+        }
+        SYS_MUNMAP => 0,
+        SYS_GETCWD => getcwd(first as *mut u8, second as usize),
+        SYS_GETTIMEOFDAY => gettimeofday(first as *mut u8),
+        SYS_CLOCK_GETTIME => clock_gettime(second as *mut u8),
         SYS_GETDENTS64 => getdents64(first, second as *mut u8, third as usize) as u64,
-        SYS_EXECVE => execve(first as *const u8, third as usize),
+        SYS_EXECVE => execve(first as *const u8, c_string(first as *const u8).1),
         SYS_WAIT4 => {
             let pid = crate::process::wait(context, first as i64, second);
             if pid == crate::process::NO_CHILD {
@@ -213,6 +246,78 @@ fn write_file(fd: u64, buffer: *const u8, count: usize) -> i64 {
     }
 }
 
+/// The size of the `struct stat` a 64-bit Linux program is given.
+const STAT_SIZE: usize = 144;
+const S_IFDIR: u32 = 0o040000;
+const S_IFREG: u32 = 0o100000;
+const MODE_FILE: u32 = S_IFREG | 0o644;
+const MODE_DIRECTORY: u32 = S_IFDIR | 0o755;
+
+/// Fills in the description of a file that a program asks for by path.
+fn stat(path: *const u8, length: usize, out: *mut u8) -> i64 {
+    let name = unsafe { core::slice::from_raw_parts(path, length.min(64)) };
+    let name = core::str::from_utf8(name).unwrap_or("");
+    let name = name.strip_prefix('/').unwrap_or(name);
+    let Some(index) = fs::resolve(name) else {
+        return ENOENT;
+    };
+    let root = index == fs::ROOT_INDEX;
+    let file = if root { None } else { fs::get(index) };
+    if !root && file.is_none() {
+        return ENOENT;
+    }
+    let directory = root || file.is_some_and(|file| file.is_dir());
+    let size = file.map(|file| file.size as u64).unwrap_or(0);
+    unsafe {
+        let out = core::slice::from_raw_parts_mut(out, STAT_SIZE);
+        for byte in out.iter_mut() {
+            *byte = 0;
+        }
+        put(out, 8, index as u64 + 1); // st_ino
+        put(out, 16, 1); // st_nlink
+        put(
+            out,
+            24,
+            if directory { MODE_DIRECTORY } else { MODE_FILE } as u64,
+        ); // st_mode
+        put(out, 48, size); // st_size
+        put(out, 56, 4096); // st_blksize
+        put(out, 64, size.div_ceil(512)); // st_blocks
+    }
+    0
+}
+
+/// Where the program is: there is one directory it can be in, the top.
+fn getcwd(buffer: *mut u8, size: usize) -> u64 {
+    if size < 2 {
+        return EINVAL as u64;
+    }
+    unsafe {
+        core::ptr::write_volatile(buffer, b'/');
+        core::ptr::write_volatile(buffer.add(1), 0);
+    }
+    buffer as u64
+}
+
+/// The wall clock, counted from boot: the timer ticks a hundred times a second.
+fn clock_gettime(out: *mut u8) -> u64 {
+    let ticks = crate::timer::ticks();
+    unsafe {
+        core::ptr::write_unaligned(out as *mut u64, ticks / 100);
+        core::ptr::write_unaligned(out.add(8) as *mut u64, (ticks % 100) * 10_000_000);
+    }
+    0
+}
+
+fn gettimeofday(out: *mut u8) -> u64 {
+    let ticks = crate::timer::ticks();
+    unsafe {
+        core::ptr::write_unaligned(out as *mut u64, ticks / 100);
+        core::ptr::write_unaligned(out.add(8) as *mut u64, (ticks % 100) * 10_000);
+    }
+    0
+}
+
 /// The thread pointer a static C library sets before it runs. Linux's codes:
 /// 0x1001 reads the FS base, 0x1002 sets it.
 fn arch_prctl(code: u64, address: u64) -> u64 {
@@ -283,8 +388,57 @@ fn getdents64(fd: u64, buffer: *mut u8, count: usize) -> i64 {
     }
 }
 
-fn open(path: *const u8, length: usize) -> i64 {
-    let name = unsafe { core::slice::from_raw_parts(path, length.min(64)) };
+/// Reads a C string from a program's memory: up to the byte that ends it.
+fn c_string(at: *const u8) -> (&'static [u8], usize) {
+    let mut length = 0;
+    while length < 64 {
+        let byte = unsafe { core::ptr::read_volatile(at.add(length)) };
+        if byte == 0 {
+            break;
+        }
+        length += 1;
+    }
+    (unsafe { core::slice::from_raw_parts(at, length) }, length)
+}
+
+/// Writes several pieces of memory in one call, which is how an applet
+/// prints a line made of parts.
+fn writev(fd: u64, vectors: *const u8, count: usize) -> i64 {
+    let mut total = 0i64;
+    for index in 0..count.min(8) {
+        let base = unsafe { core::ptr::read_unaligned(vectors.add(index * 16) as *const u64) };
+        let length = unsafe { core::ptr::read_unaligned(vectors.add(index * 16 + 8) as *const u64) }
+            as usize;
+        let wrote = write(fd, base as *const u8, length);
+        if wrote < 0 {
+            return wrote;
+        }
+        total += wrote;
+    }
+    total
+}
+
+/// Copies from one open file to another, which is how `cat` writes what it read.
+fn sendfile(out_fd: u64, in_fd: u64, count: usize) -> i64 {
+    let mut buffer = [0u8; 512];
+    let mut total = 0usize;
+    while total < count {
+        let want = (count - total).min(buffer.len());
+        let got = read(in_fd, buffer.as_mut_ptr(), want);
+        if got <= 0 {
+            break;
+        }
+        let wrote = write(out_fd, buffer.as_ptr(), got as usize);
+        if wrote <= 0 {
+            break;
+        }
+        total += wrote as usize;
+    }
+    total as i64
+}
+
+fn open(path: *const u8) -> i64 {
+    let name = c_string(path).0;
     let name = core::str::from_utf8(name).unwrap_or("");
     let name = name.strip_prefix('/').unwrap_or(name);
     let Some(index) = fs::resolve(name) else {

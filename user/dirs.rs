@@ -5,8 +5,8 @@
 
 use core::arch::asm;
 
-const PATH: &[u8] = b"/docs/readme.txt";
-const MISSING: &[u8] = b"/docs/nothing.txt";
+const PATH: &[u8] = b"/docs/readme.txt\0";
+const MISSING: &[u8] = b"/docs/nothing.txt\0";
 const SIZE: usize = 64;
 static mut BUFFER: [u8; SIZE] = [0; SIZE];
 
