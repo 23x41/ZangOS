@@ -2,9 +2,11 @@
 //!
 //! Linux's `kernel/` is the same idea. `process` is what a program is, `sched`
 //! is how the machine is handed between programs, and `syscall` is the one
-//! place a program's request is answered. `sched` is a folder because Linux
-//! keeps its scheduler in `kernel/sched/`.
+//! place a program's request is answered. `sched` and `time` are folders
+//! because Linux keeps its scheduler in `kernel/sched/` and its clock in
+//! `kernel/time/`.
 
 pub mod process;
 pub mod sched;
 pub mod syscall;
+pub mod time;
