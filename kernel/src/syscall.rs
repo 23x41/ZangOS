@@ -196,8 +196,9 @@ fn execve(path: *const u8, length: usize, argv: u64) -> u64 {
     match crate::elf::load(index, &crate::process::space()) {
         Ok(loaded) => {
             reset();
+            let space = crate::process::space();
             let stack = crate::stack::build(
-                None,
+                Some(&space),
                 &crate::stack::Start {
                     entry: loaded.entry,
                     phdr: loaded.phdr,
