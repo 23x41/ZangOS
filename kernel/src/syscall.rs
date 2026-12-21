@@ -245,6 +245,7 @@ fn execve(path: *const u8, length: usize, argv: u64) -> u64 {
         core::ptr::copy_nonoverlapping(path, buffer.as_mut_ptr(), length);
     }
     let name = core::str::from_utf8(&buffer[..length]).unwrap_or("");
+    let full = name;
     let name = name.strip_prefix('/').unwrap_or(name);
     // The arguments live in the same memory, so they are copied out first too.
     let mut arguments = [[0u8; 64]; 8];
@@ -260,8 +261,8 @@ fn execve(path: *const u8, length: usize, argv: u64) -> u64 {
         arguments[count][..take].copy_from_slice(&bytes[..take]);
         count += 1;
     }
-    let Some(index) = resolve_path(name) else {
-        crate::print_line(&format_args!("EXEC: no program called {}", name));
+    let Some(index) = resolve_path(full) else {
+        crate::print_line(&format_args!("EXEC: no program called {}", full));
         return ENOENT as u64;
     };
     let mut list: [&str; 8] = [""; 8];
@@ -810,10 +811,12 @@ fn sendfile(context: &mut crate::process::Context, out_fd: u64, in_fd: u64, coun
 fn open(path: *const u8) -> i64 {
     let name = c_string(path).0;
     let name = core::str::from_utf8(name).unwrap_or("");
-    let name = name.strip_prefix('/').unwrap_or(name);
+    // The path is resolved as the program wrote it: a leading slash means the
+    // top of the disk, and without one it means from where the program is.
+    let plain = name.strip_prefix('/').unwrap_or(name);
     // The terminal is a file a program can open, the way every other system
     // offers one: a shell opens it to take charge of the terminal it runs on.
-    let index = if is_terminal_name(name) {
+    let index = if is_terminal_name(plain) {
         CONSOLE_FILE
     } else {
         let Some(index) = resolve_path(name) else {
