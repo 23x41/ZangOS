@@ -15,6 +15,7 @@ WRITER_BIN="target/writer-linux"
 DIRS_BIN="target/dirs-linux"
 BIG_BIN="target/big-linux"
 LS_BIN="target/ls-linux"
+BUSYBOX="target/busybox"
 
 build() {
     cargo build --release --target x86_64-unknown-none
@@ -33,7 +34,8 @@ build_user() {
 image() {
     build
     build_user
-    python3 scripts/mkimage.py "$KERNEL" "$IMAGE" "$USER_BIN" "$PROBE_BIN" "$CHAIN_BIN" "$FORKER_BIN" "$SCHED_BIN" "$WRITER_BIN" "$DIRS_BIN" "$BIG_BIN" "$LS_BIN"
+    python3 scripts/fetch-busybox.py
+    python3 scripts/mkimage.py "$KERNEL" "$IMAGE" "$USER_BIN" "$PROBE_BIN" "$CHAIN_BIN" "$FORKER_BIN" "$SCHED_BIN" "$WRITER_BIN" "$DIRS_BIN" "$BIG_BIN" "$LS_BIN" "$BUSYBOX"
 }
 
 case "${1:-build}" in
