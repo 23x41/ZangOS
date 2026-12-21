@@ -21,7 +21,7 @@ BOOT_LINES = [
     "IDT: loaded, 48 vectors (32 exceptions, 16 interrupts)",
     "timer: 100 Hz, keyboard on interrupt",
     "DISK: sector 0 read, signature 55aa at 510",
-    "FS: 20 entries on the disk",
+    "FS: 21 entries on the disk",
     "FS: docs/ is a directory",
     "FS: docs/readme.txt 39 bytes: docs/readme.txt: a file in a directory",
     "FS: hello.txt 18 bytes: hello from ZangOS",
@@ -251,6 +251,21 @@ SESSIONS = [
             "signals: handler called",
             "signals: back in the main program after the handler",
             "SYSCALL: exit(0) from ring 3",
+        ],
+        "absent": [
+            "unknown number",
+        ],
+    },
+    {
+        # No handler installed, so the interrupt's default action has to end the
+        # program and leave the status a signal would.
+        "name": "interrupt",
+        "wait": ["TICKS: 200"],
+        "keys": [("h", "ELF: loaded /plain")],
+        "type": ["ctrl-c"],
+        "expect": [
+            "plain: waiting with no handler",
+            "SIGNAL: interrupt, process 1 ends",
         ],
         "absent": [
             "unknown number",

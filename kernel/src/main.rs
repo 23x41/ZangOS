@@ -182,8 +182,9 @@ pub extern "C" fn kmain() -> ! {
                 run_program_with("busybox", &["busybox", "sh", "-c", "ls /docs"]);
             }
             if name.is(b'h') {
-                // The same program with no handler, so the default action shows.
-                run_program_with("signals", &["signals", "plain"]);
+                // A program with no handler, so an interrupt's default action
+                // is what has to happen to it.
+                run_program("plain");
             }
             if name.is(b'g') {
                 // A program with its own interrupt handler.
