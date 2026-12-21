@@ -369,6 +369,9 @@ SESSIONS = [
             "l", "s", "ret",
             "c", "a", "t", "spc", "r", "e", "a", "d", "m", "e", "dot",
             "t", "x", "t", "ret",
+            # And back up out of it.
+            "c", "d", "spc", "shift-period", "shift-period", "ret",
+            "p", "w", "d", "ret",
         ],
         "expect": [
             "/docs",

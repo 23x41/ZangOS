@@ -138,6 +138,23 @@ pub fn resolve_in(path: &str, start: u32) -> Option<usize> {
         if part.is_empty() || part == "." {
             continue;
         }
+        // ".." is the directory above: a program that walks up out of a
+        // directory ends up where it started from.
+        if part == ".." {
+            if parent == ROOT {
+                continue;
+            }
+            let Some(entry) = get(parent as usize) else {
+                return None;
+            };
+            parent = entry.parent;
+            found = if parent == ROOT {
+                None
+            } else {
+                Some(parent as usize)
+            };
+            continue;
+        }
         let mut index = find_in(part, parent)?;
         // A link is not a place: what it names is.
         let mut hops = 0;
