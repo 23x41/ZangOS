@@ -6,12 +6,13 @@
 //! asks for bytes, blocks and lines. They reach the hardware through
 //! `crate::arch::port`, the one place that knows how a port is written.
 
-//! The terminal and the serial port are in `tty/`, which is where Linux 7.3.10
-//! keeps them; the names the rest of the kernel knows them by are re-exported
-//! here.
+//! The folders are Linux 7.3.10's: `ata/` for the drive, `tty/` for the terminal
+//! and the serial port. The names the rest of the kernel knows them by are
+//! re-exported here.
 
-pub mod disk;
+pub mod ata;
 pub mod tty;
 pub mod vga;
 
+pub use ata::disk;
 pub use tty::{console, serial};
