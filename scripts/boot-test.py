@@ -229,11 +229,15 @@ SESSIONS = [
             "docs/readme.txt: a file in a directory",
             "hi",
         ],
-        # Two commands in one session, typed at the keyboard, with the shell
+        # Four commands in one session, typed at the keyboard, with the shell
         # asking for the terminal and for what is readable before each read.
+        # "sh: can't access tty; job control turned off" is allowed and expected:
+        # there is no /dev/tty in this filesystem, so the shell says so once and
+        # carries on without job control. What must not appear is a file it
+        # could not open.
         "absent": [
             "not found",
-            "can't",
+            "can't open",
             "Function not implemented",
             "unknown number",
         ],
