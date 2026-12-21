@@ -965,10 +965,16 @@ fn mmap(length: usize) -> i64 {
     unsafe {
         let rounded = (length as u64).div_ceil(4096) * 4096;
         let start = MMAP_TOP;
-        if start + rounded > MMAP_END {
+        if rounded == 0 || start + rounded > MMAP_END {
             return ENOMEM;
         }
         MMAP_TOP = start + rounded;
+        // Memory a program asks for is zero, and a C library's allocator reads
+        // that promise literally: it keeps its own bookkeeping in the memory it
+        // gets this way and does not clear it first.
+        let space = crate::process::space();
+        let base = crate::paging::physical(&space, start) as *mut u8;
+        core::ptr::write_bytes(base, 0, rounded as usize);
         start as i64
     }
 }
