@@ -285,7 +285,12 @@ pub extern "C" fn syscall_dispatch(frame: &Frame) {
 #[no_mangle]
 pub extern "C" fn irq_dispatch(vector: u64, frame: &mut Frame) {
     match vector {
-        32 => crate::arch::timer::tick(),
+        32 => {
+            crate::arch::timer::tick();
+            // The clock is where a sleep ends: a process that asked to be
+            // woken at a moment that has come is woken here.
+            crate::kernel::sched::wake_due(crate::arch::timer::ticks());
+        }
         33 => {
             let scancode = unsafe { crate::arch::port::inb(0x60) };
             crate::arch::keyboard::push(scancode);

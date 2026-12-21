@@ -185,6 +185,10 @@ pub extern "C" fn kmain() -> ! {
                 // A program that only reads the keyboard, to interrupt.
                 run_program_with("busybox", &["cat"]);
             }
+            if name.is(b't') {
+                // A process that sleeps, and a parent that runs meanwhile.
+                run_program("sleepy");
+            }
             if name.is(b'q') {
                 // A shell with no command: it reads the keyboard.
                 run_program_with("busybox", &["sh"]);

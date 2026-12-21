@@ -22,7 +22,7 @@ BOOT_LINES = [
     "IDT: loaded, 48 vectors (32 exceptions, 16 interrupts)",
     "timer: 100 Hz, keyboard on interrupt",
     "DISK: sector 0 read, signature 55aa at 510",
-    "FS: 30 entries on the disk",
+    "FS: 31 entries on the disk",
     "FS: docs/ is a directory",
     "FS: docs/readme.txt 39 bytes: docs/readme.txt: a file in a directory",
     "FS: hello.txt 18 bytes: hello from ZangOS",
@@ -572,6 +572,17 @@ SESSIONS = [
             "not found",
             "Permission denied",
             "File exists",
+        ],
+    },
+    {
+        "name": "sleepy",
+        "wait": ["TICKS: 200"],
+        "keys": [("t", "ELF: loaded /sleepy")],
+        "expect": [
+            "sleepy: a nanosecond count of a second is refused",
+            "sleepy: parent runs",
+            "sleepy: child woke after a second",
+            "sleepy: parent got the child",
         ],
     },
     {

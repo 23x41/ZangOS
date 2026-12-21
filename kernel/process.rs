@@ -53,6 +53,9 @@ pub(crate) struct Process {
     pub(crate) status: i64,
     pub(crate) waiting: bool,
     pub(crate) waiting_on: u64,
+    /// The tick at which a sleeping process is to be woken, or zero when it is
+    /// not asleep.
+    pub(crate) sleeping_until: u64,
     pub(crate) status_at: u64,
     pub(crate) space: Space,
     pub(crate) context: Context,
@@ -86,6 +89,7 @@ const EMPTY: Process = Process {
     status: 0,
     waiting: false,
     waiting_on: 0,
+    sleeping_until: 0,
     status_at: 0,
     space: Space { pml4: 0, window: 0 },
     context: NO_CONTEXT,
@@ -413,6 +417,15 @@ pub fn wait(context: &Context, wanted: i64, status_at: u64, options: u64) -> u64
             crate::arch::paging::destroy(child.space);
         }
         return child.pid;
+    }
+    if child.sleeping_until != 0 {
+        // The child is asleep, so it cannot be given the machine now: the
+        // parent waits for the clock to wake it, and whoever else can run does.
+        unsafe {
+            let parent = entry(running());
+            (*parent).status_at = status_at;
+        }
+        crate::kernel::sched::block_on(context, child.pid)
     }
     unsafe {
         let parent = entry(running());

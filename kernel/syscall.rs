@@ -157,7 +157,7 @@ pub fn dispatch(number: u64, context: &mut crate::arch::Context) -> u64 {
         SYS_GETDENTS64 => getdents64(first, second as *mut u8, third as usize) as u64,
         SYS_POLL => poll(first as *mut u8, second, third as i32) as u64,
         SYS_PIPE | SYS_PIPE2 => pipe(first as *mut u8) as u64,
-        SYS_NANOSLEEP => nanosleep(first as *const u8) as u64,
+        SYS_NANOSLEEP => nanosleep(first as *const u8, context) as u64,
         SYS_EXECVE => execve(first as *const u8, c_string(first as *const u8).1, second),
         SYS_WAIT4 => {
             let pid = crate::kernel::process::wait(context, first as i64, second, third);
@@ -497,16 +497,30 @@ fn write(context: &mut crate::arch::Context, fd: u64, buffer: *const u8, count: 
 /// Waits the time a program asked for. The clock runs at a hundred ticks a
 /// second, so a wait is counted in ticks and rounded up: a program that asks
 /// for a millisecond waits ten.
-fn nanosleep(request: *const u8) -> i64 {
-    let seconds = get_word64(request, 0);
-    let nanoseconds = get_word64(request, 8);
-    let start = crate::arch::timer::ticks();
-    let want = seconds.saturating_mul(100) + nanoseconds.div_ceil(10_000_000);
-    while crate::arch::timer::ticks().wrapping_sub(start) < want {
-        // The clock interrupt is what ends the wait.
-        crate::arch::interrupts::wait_for_interrupt();
+/// Sleeps for the length of time a `struct timespec` names, and gives the
+/// machine up while it does.
+///
+/// The structure is the Linux one: seconds and nanoseconds, both signed. A
+/// length that does not exist - a negative second, or a nanosecond count that
+/// is not under a second - is EINVAL, as Linux answers it. The clock counts
+/// hundredths of a second, and a sleep is never shorter than what was asked
+/// for, so the nanoseconds round up to the next tick. When the time is up the
+/// call returns zero; the process is asleep in between, and every other process
+/// that can run does.
+fn nanosleep(request: *const u8, context: &mut crate::arch::Context) -> i64 {
+    let seconds = get_word64(request, 0) as i64;
+    let nanoseconds = get_word64(request, 8) as i64;
+    if seconds < 0 || !(0..1_000_000_000).contains(&nanoseconds) {
+        return EINVAL;
     }
-    0
+    let ticks = (seconds as u64)
+        .saturating_mul(100)
+        .saturating_add((nanoseconds as u64).div_ceil(10_000_000));
+    if ticks == 0 {
+        return 0;
+    }
+    let until = crate::arch::timer::ticks().saturating_add(ticks);
+    crate::kernel::sched::sleep(context, until)
 }
 
 fn get_word64(at: *const u8, offset: usize) -> u64 {
