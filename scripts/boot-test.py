@@ -209,6 +209,24 @@ SESSIONS = [
         ],
     },
     {
+        "name": "interactive",
+        "wait": ["TICKS: 200"],
+        "keys": [("q", "ELF: loaded /busybox")],
+        # Typed one key at a time, the way a person would: nothing tells the
+        # shell what to run, so the command has to come from the keyboard.
+        "type": ["l", "s", "spc", "slash", "d", "o", "c", "s", "ret"],
+        "expect": [
+            "readme.txt",
+        ],
+        # The shell's line editor asks for poll, which the kernel does not
+        # answer yet: it says so and falls back to a plain read. That is a gap
+        # to fill, not a failure of this piece.
+        "absent": [
+            "not found",
+            "can't",
+        ],
+    },
+    {
         "name": "fault",
         "keys": [("f", "KEY: f")],
         "expect": ["FAULT: breakpoint (vector 3"],
@@ -284,6 +302,10 @@ def session(image: str, artifacts: str, spec: dict) -> tuple:
                             failure = f"the kernel never reported {expected!r}"
                             break
                     if not failure:
+                        for key in spec.get("type", []):
+                            sock.sendall((f"sendkey {key}\n").encode())
+                            time.sleep(0.3)
+                    if not failure:
                         for line in spec["expect"]:
                             if not wait_for(serial_path, line, 15):
                                 failure = f"missing from the serial log: {line!r}"
@@ -292,8 +314,15 @@ def session(image: str, artifacts: str, spec: dict) -> tuple:
                     # not just anywhere in the log: our own boot listing prints
                     # many of the same words.
                     if not failure and spec["keys"]:
-                        log = read(serial_path)
-                        after = log.rsplit("KEY:", 1)[-1]
+                        # The boot listing prints some of the same words, so a
+                        # line only counts once it appears after the key, and it
+                        # has to be given the time to get there.
+                        deadline = time.time() + 15
+                        while time.time() < deadline:
+                            after = read(serial_path).rsplit("KEY:", 1)[-1]
+                            if all(line in after for line in spec["expect"]):
+                                break
+                            time.sleep(0.1)
                         for line in spec["expect"]:
                             if line not in after:
                                 failure = f"missing after the key was typed: {line!r}"
