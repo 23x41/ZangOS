@@ -9,6 +9,7 @@ serial log.
 """
 
 import os
+import shutil
 import socket
 import subprocess
 import sys
@@ -370,6 +371,10 @@ def read(path: str) -> str:
 
 def session(image: str, artifacts: str, spec: dict) -> tuple:
     name = spec["name"]
+    # Each session boots its own copy of the image: a session that writes to
+    # the disk must not change what the next session boots from.
+    session_image = os.path.join(artifacts, f"{name}.img")
+    shutil.copyfile(image, session_image)
     serial_path = os.path.join(artifacts, f"{name}-serial.log")
     socket_path = os.path.join(artifacts, f"{name}-monitor.sock")
     screen_path = os.path.join(artifacts, f"{name}-screen.ppm")
@@ -380,7 +385,7 @@ def session(image: str, artifacts: str, spec: dict) -> tuple:
     command = [
         "qemu-system-x86_64",
         "-m", "128M",
-        "-drive", f"format=raw,file={image},if=ide",
+        "-drive", f"format=raw,file={session_image},if=ide",
         "-serial", f"file:{serial_path}",
         "-monitor", f"unix:{socket_path},server,nowait",
         "-display", "none",
