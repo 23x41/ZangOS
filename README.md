@@ -3,12 +3,13 @@
 [![verify](https://github.com/SrkianFardin25/ZangOS/actions/workflows/verify.yml/badge.svg)](https://github.com/SrkianFardin25/ZangOS/actions/workflows/verify.yml)
 
 ZangOS is our own operating system, written from scratch in Rust. Its compatibility target is the
-current Linux LTS line, kernel 6.18: the aim is that real Linux programs run on ZangOS, and that we
-can compare it with Linux on boot time and syscall latency instead of guessing.
+current Linux stable line, kernel 7.3.10 (released 2026-12-19, per kernel.org): the aim is that real
+Linux programs run on ZangOS, and that we can compare it with Linux on boot time and syscall latency
+instead of guessing.
 
 (Zang, ज़ंग, is the word for rust. The name is the language, not a claim about the kernel.)
 
-## What "Linux LTS as the target" means here
+## What "the current Linux stable as the target" means here
 
 - **Linux is the specification, not the source.** The system-call ABI, the userspace contract, the
   ELF and program-loading format, and the behaviour programs expect from a kernel are what we build
@@ -40,8 +41,12 @@ What works today, checked on every push by `./x test`:
   enters it in ring 3. The program is a real Linux executable, built for Linux with the Linux
   system-call ABI.
 
-What is not built yet: UEFI boot, writing to the disk, directories, more than two system calls,
-processes, a shell. One small Linux binary runs; busybox does not yet.
+What works today, each proved by a boot session: 60 system calls; processes with fork, exec and a
+scheduler; pipes; signals, including Ctrl-C and Ctrl-Z with `fg`; a filesystem that can be written
+(files that grow, directories, `unlink`, `rename`, symlinks); a terminal with job control; and
+busybox, whose applets and `sh` run from the disk. What is not built yet: UEFI boot, dynamic
+binaries (there is no `ld.so`), networking, permissions (a file has no mode and no owner yet), and
+any architecture other than x86-64.
 
 ## Verify it yourself
 
@@ -89,7 +94,7 @@ Four keys do something:
 
 | | |
 | --- | --- |
-| Reference kernel | Linux 6.18 LTS (6.18.69 at the time of writing, per kernel.org; supported to Dec 2028) |
+| Reference kernel | Linux 7.3.10, the current stable (per kernel.org at the time of writing); the tree under `arch/` follows its `arch/x86/` layout |
 | Language | Rust, `no_std` |
 | Architecture | x86-64 first. Other architectures are out of scope for now |
 | Boot | BIOS from a disk image today; UEFI on real hardware is the next boot target |
@@ -104,12 +109,21 @@ Four keys do something:
 
 ## Layout
 
-- `kernel/` — the kernel crate: the boot assembly (`src/boot.s`), the interrupt table, the timer,
-  the serial port, the VGA text screen, the PS/2 keyboard, the ATA driver and the filesystem
+- `main.rs` — the crate root: it declares the parts below, so `mod fs;` means the top-level `fs/`
+- `init/` — the startup code: what runs first once the machine is in long mode
+- `arch/` — the machine: boot assembly, tables and traps, page tables, the system-call entry
+- `kernel/` — the processes and the system calls they make
+- `fs/` — the filesystem on the disk and the programs loaded out of it
+- `mm/` — memory as the system sees it
+- `drivers/` — the terminal, the disk, the serial port and the text screen
+- `lib/` — small helpers: printing a line, and what the parts share
+- `include/` — declarations more than one part needs
 - `kernel/linker.ld` — the layout: boot sector at 0x7C00, second stage at 0x7E00, kernel after it
 - `scripts/mkimage.py` — turns the linked kernel into a bootable disk image
 - `scripts/boot-test.py` — boots the image in QEMU and checks what it does
 - `x` — `build`, `image`, `run`, `test`, `fmt`, `clippy`, `clean`
+- `Documentation/` — notes that are not a milestone: `arch-porting.md` says what a second
+  architecture has to implement
 - `PROGRESS.md` — what each milestone proved and how
 
 ## License
