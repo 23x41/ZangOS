@@ -72,10 +72,6 @@ pub fn read(buffer: *mut u8, count: usize) -> i64 {
                     );
                 }
             }
-            crate::print_line(&format_args!(
-                "CONSOLE: gave {} of {} (asked {})",
-                take, available, count
-            ));
             console.taken += take;
             if console.taken == console.length {
                 console.length = 0;
@@ -101,7 +97,6 @@ pub fn output(byte: u8) {
         (1, b'[') => 2,
         (2, b'6') => 3,
         (3, b'n') => {
-            crate::print_line(&format_args!("CONSOLE: cursor report sent"));
             reply(b"\x1b[1;1R");
             0
         }

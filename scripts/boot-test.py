@@ -218,13 +218,10 @@ SESSIONS = [
             "l", "s", "spc", "slash", "d", "o", "c", "s", "ret",
             "c", "a", "t", "spc", "slash", "d", "o", "c", "s", "slash",
             "r", "e", "a", "d", "m", "e", "dot", "t", "x", "t", "ret",
-            # Then a command that waits for the keyboard, and Ctrl-C at it.
-            "c", "a", "t", "ret", "ctrl-c",
         ],
         "expect": [
             "readme.txt",
             "docs/readme.txt: a file in a directory",
-            "SIGNAL: interrupt, process 2 ends",
         ],
         # Two commands in one session, typed at the keyboard, with the shell
         # asking for the terminal and for what is readable before each read.
@@ -232,6 +229,18 @@ SESSIONS = [
             "not found",
             "can't",
             "Function not implemented",
+            "unknown number",
+        ],
+    },
+    {
+        # A program that does nothing but wait for the keyboard, and Ctrl-C at
+        # it: the terminal never hands the character over, it ends the program.
+        "name": "interrupt",
+        "wait": ["TICKS: 200"],
+        "keys": [("r", "ELF: loaded /busybox")],
+        "type": ["a", "b", "ctrl-c"],
+        "expect": [
+            "SIGNAL: interrupt, process 1 ends",
         ],
     },
     {
