@@ -62,22 +62,24 @@ const ECHILD: i64 = -10;
 const ENOTTY: i64 = -25;
 const ENOTDIR: i64 = -20;
 
-const MAX_FDS: usize = 16;
+pub const MAX_FDS: usize = 16;
 
 #[derive(Clone, Copy)]
-struct OpenFile {
-    file: usize,
-    offset: usize,
-    open: bool,
+pub struct OpenFile {
+    pub file: usize,
+    pub offset: usize,
+    pub open: bool,
 }
 
-const CLOSED: OpenFile = OpenFile {
+/// The file number a descriptor that is the terminal carries: it is not a file
+/// on the disk, so it has no index in the filesystem.
+const CONSOLE_FILE: usize = usize::MAX;
+
+pub const CLOSED: OpenFile = OpenFile {
     file: 0,
     offset: 0,
     open: false,
 };
-
-static mut FDS: [OpenFile; MAX_FDS] = [CLOSED; MAX_FDS];
 
 /// The program's heap: a bump allocator over one 2 MiB page.
 pub const HEAP_START: u64 = 0x80_0000;
@@ -282,7 +284,7 @@ fn execve(path: *const u8, length: usize, argv: u64) -> u64 {
 
 /// What the descriptor table holds, for a fault that has to be explained.
 pub fn dump_fds() {
-    let table = core::ptr::addr_of!(FDS) as *const OpenFile;
+    let table = crate::process::fds() as *const OpenFile;
     for slot in 0..MAX_FDS {
         let entry = unsafe { *table.add(slot) };
         if entry.open {
@@ -297,7 +299,7 @@ pub fn dump_fds() {
 /// A new program starts with no open files and an empty heap.
 fn reset() {
     unsafe {
-        let table = core::ptr::addr_of_mut!(FDS) as *mut OpenFile;
+        let table = crate::process::fds();
         for slot in 0..MAX_FDS {
             table.add(slot).write(CLOSED);
         }
@@ -366,7 +368,7 @@ fn open_file(slot: usize) -> Option<bool> {
         return None;
     }
     unsafe {
-        let table = core::ptr::addr_of!(FDS) as *const OpenFile;
+        let table = crate::process::fds() as *const OpenFile;
         Some((*table.add(slot)).open)
     }
 }
@@ -412,7 +414,7 @@ const ECHO: u32 = 0x8;
 const ICANON_AT: usize = 12; // where the local flags start in struct termios
 
 fn ioctl(fd: u64, request: u64, argument: *mut u8) -> i64 {
-    if fd > 2 {
+    if fd > 2 && !is_terminal(fd) {
         return ENOTTY;
     }
     match request {
@@ -480,7 +482,7 @@ fn get_word(at: *const u8, offset: usize) -> u32 {
 }
 
 fn write(fd: u64, buffer: *const u8, count: usize) -> i64 {
-    if fd != 1 && fd != 2 {
+    if fd != 1 && fd != 2 && !is_terminal(fd) {
         return write_file(fd, buffer, count);
     }
     for index in 0..count {
@@ -522,7 +524,7 @@ fn write_file(fd: u64, buffer: *const u8, count: usize) -> i64 {
         return EBADF;
     }
     unsafe {
-        let table = core::ptr::addr_of_mut!(FDS) as *mut OpenFile;
+        let table = crate::process::fds();
         let entry = &mut *table.add(slot);
         if !entry.open {
             return EBADF;
@@ -631,7 +633,7 @@ fn getdents64(fd: u64, buffer: *mut u8, count: usize) -> i64 {
         return EBADF;
     }
     unsafe {
-        let table = core::ptr::addr_of_mut!(FDS) as *mut OpenFile;
+        let table = crate::process::fds();
         let entry = &mut *table.add(slot);
         if !entry.open {
             return EBADF;
@@ -733,8 +735,15 @@ fn open(path: *const u8) -> i64 {
     let name = c_string(path).0;
     let name = core::str::from_utf8(name).unwrap_or("");
     let name = name.strip_prefix('/').unwrap_or(name);
-    let Some(index) = fs::resolve(name) else {
-        return ENOENT;
+    // The terminal is a file a program can open, the way every other system
+    // offers one: a shell opens it to take charge of the terminal it runs on.
+    let index = if is_terminal_name(name) {
+        CONSOLE_FILE
+    } else {
+        let Some(index) = fs::resolve(name) else {
+            return ENOENT;
+        };
+        index
     };
     // Descriptors 0, 1 and 2 belong to the terminal and are never handed out
     // for a file: a program that opened a file on 0 would take the keyboard
@@ -742,7 +751,7 @@ fn open(path: *const u8) -> i64 {
     // that file instead of the next command.
     for slot in 3..MAX_FDS {
         unsafe {
-            let table = core::ptr::addr_of_mut!(FDS) as *mut OpenFile;
+            let table = crate::process::fds();
             let entry = table.add(slot);
             if !(*entry).open {
                 entry.write(OpenFile {
@@ -780,14 +789,43 @@ fn return_to_interrupted(context: &mut crate::process::Context) -> u64 {
 
 fn read(context: &mut crate::process::Context, fd: u64, buffer: *mut u8, count: usize) -> i64 {
     // A program that reads descriptor 0 without having opened anything on it is
-    // reading the keyboard.
-    if fd == 0 {
-        let open = unsafe { (*core::ptr::addr_of!(FDS))[0].open };
-        if !open {
-            return crate::console::read(context, buffer, count);
-        }
+    // reading the keyboard, and so is a program that opened the terminal.
+    if fd == 0 && !is_open(0) {
+        return crate::console::read(context, buffer, count);
+    }
+    if is_terminal(fd) {
+        return crate::console::read(context, buffer, count);
     }
     read_file(fd, buffer, count)
+}
+
+/// Whether a descriptor is open.
+fn is_open(fd: u64) -> bool {
+    let slot = fd as usize;
+    if slot >= MAX_FDS {
+        return false;
+    }
+    let table = crate::process::fds() as *const OpenFile;
+    unsafe { (*table.add(slot)).open }
+}
+
+/// Whether a descriptor is the terminal rather than a file on the disk.
+fn is_terminal(fd: u64) -> bool {
+    let slot = fd as usize;
+    if slot >= MAX_FDS {
+        return false;
+    }
+    let table = crate::process::fds() as *const OpenFile;
+    let entry = unsafe { *table.add(slot) };
+    entry.open && entry.file == CONSOLE_FILE
+}
+
+/// The names a program gives the terminal it is attached to.
+fn is_terminal_name(name: &str) -> bool {
+    matches!(
+        name,
+        "dev/tty" | "dev/console" | "dev/stdin" | "dev/stdout" | "dev/stderr"
+    )
 }
 
 /// Reads from an open file.
@@ -797,7 +835,7 @@ fn read_file(fd: u64, buffer: *mut u8, count: usize) -> i64 {
         return EBADF;
     }
     unsafe {
-        let table = core::ptr::addr_of_mut!(FDS) as *mut OpenFile;
+        let table = crate::process::fds();
         let entry = &mut *table.add(slot);
         if !entry.open {
             return EBADF;
@@ -833,7 +871,7 @@ fn close(fd: u64) -> i64 {
         return EBADF;
     }
     unsafe {
-        let table = core::ptr::addr_of_mut!(FDS) as *mut OpenFile;
+        let table = crate::process::fds();
         let entry = &mut *table.add(slot);
         if !entry.open {
             return EBADF;
@@ -850,7 +888,7 @@ fn fstat(fd: u64, buffer: *mut u8) -> i64 {
         return EBADF;
     }
     unsafe {
-        let table = core::ptr::addr_of_mut!(FDS) as *mut OpenFile;
+        let table = crate::process::fds();
         let entry = &*table.add(slot);
         if !entry.open {
             return EBADF;
@@ -880,7 +918,7 @@ fn lseek(fd: u64, offset: i64, whence: u64) -> u64 {
         return EBADF as u64;
     }
     unsafe {
-        let table = core::ptr::addr_of_mut!(FDS) as *mut OpenFile;
+        let table = crate::process::fds();
         let entry = &mut *table.add(slot);
         if !entry.open {
             return EBADF as u64;
@@ -921,7 +959,7 @@ fn fcntl(fd: u64, request: u64, argument: u64) -> i64 {
             if slot >= MAX_FDS {
                 return EBADF;
             }
-            let table = core::ptr::addr_of_mut!(FDS) as *mut OpenFile;
+            let table = crate::process::fds();
             unsafe {
                 if !(*table.add(slot)).open {
                     return EBADF;
@@ -948,7 +986,7 @@ fn dup2(from: u64, to: u64) -> u64 {
         return EBADF as u64;
     }
     unsafe {
-        let table = core::ptr::addr_of_mut!(FDS) as *mut OpenFile;
+        let table = crate::process::fds();
         if !(*table.add(from)).open {
             return EBADF as u64;
         }
