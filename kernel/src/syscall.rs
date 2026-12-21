@@ -7,6 +7,7 @@ use crate::fs;
 pub const SYS_READ: u64 = 0;
 pub const SYS_WRITE: u64 = 1;
 pub const SYS_POLL: u64 = 7;
+pub const SYS_NANOSLEEP: u64 = 35;
 pub const SYS_OPEN: u64 = 2;
 pub const SYS_CLOSE: u64 = 3;
 pub const SYS_FSTAT: u64 = 5;
@@ -139,6 +140,7 @@ pub fn dispatch(number: u64, context: &mut crate::process::Context) -> u64 {
         SYS_CLOCK_GETTIME => clock_gettime(second as *mut u8),
         SYS_GETDENTS64 => getdents64(first, second as *mut u8, third as usize) as u64,
         SYS_POLL => poll(first as *mut u8, second, third as i32) as u64,
+        SYS_NANOSLEEP => nanosleep(first as *const u8) as u64,
         SYS_EXECVE => execve(first as *const u8, c_string(first as *const u8).1, second),
         SYS_WAIT4 => {
             let pid = crate::process::wait(context, first as i64, second);
@@ -442,8 +444,32 @@ fn write(fd: u64, buffer: *const u8, count: usize) -> i64 {
         let byte = unsafe { core::ptr::read_volatile(buffer.add(index)) };
         crate::serial::write_byte(byte);
         crate::vga::write_byte(byte);
+        crate::console::output(byte);
     }
     count as i64
+}
+
+/// Waits the time a program asked for. The clock runs at a hundred ticks a
+/// second, so a wait is counted in ticks and rounded up: a program that asks
+/// for a millisecond waits ten.
+fn nanosleep(request: *const u8) -> i64 {
+    let seconds = get_word64(request, 0);
+    let nanoseconds = get_word64(request, 8);
+    let start = crate::timer::ticks();
+    let want = seconds.saturating_mul(100) + nanoseconds.div_ceil(10_000_000);
+    while crate::timer::ticks().wrapping_sub(start) < want {
+        // The clock interrupt is what ends the wait.
+        unsafe { core::arch::asm!("sti", "hlt", "cli", options(nomem, nostack)) };
+    }
+    0
+}
+
+fn get_word64(at: *const u8, offset: usize) -> u64 {
+    let mut bytes = [0u8; 8];
+    for (index, byte) in bytes.iter_mut().enumerate() {
+        *byte = unsafe { core::ptr::read_volatile(at.add(offset + index)) };
+    }
+    u64::from_le_bytes(bytes)
 }
 
 /// Writes into an open file at its offset.

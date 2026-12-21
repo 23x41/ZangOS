@@ -29,6 +29,7 @@ struct Console {
     shift: bool,
     control: bool,
     interrupt: bool,
+    escape: u8,
 }
 
 static mut CONSOLE: Console = Console {
@@ -41,6 +42,7 @@ static mut CONSOLE: Console = Console {
     shift: false,
     control: false,
     interrupt: false,
+    escape: 0,
 };
 
 /// Whether the program wants a line at a time and its characters echoed, as
@@ -81,6 +83,31 @@ pub fn read(buffer: *mut u8, count: usize) -> i64 {
         // Nothing yet. The keyboard interrupt is the only thing that can change
         // that, and a halted processor with interrupts off would never see it.
         unsafe { asm!("sti", "hlt", "cli", options(nomem, nostack)) };
+    }
+}
+
+/// Watches what a program writes, for the one sequence the terminal has to
+/// answer: a program asks where the cursor is with `ESC [ 6 n`, and a terminal
+/// answers by putting a report back into the input, as if it had been typed.
+/// A line editor will not hand a line over until that answer arrives.
+pub fn output(byte: u8) {
+    let console = unsafe { &mut *core::ptr::addr_of_mut!(CONSOLE) };
+    console.escape = match (console.escape, byte) {
+        (0, 0x1b) => 1,
+        (1, b'[') => 2,
+        (2, b'6') => 3,
+        (3, b'n') => {
+            reply(b"\x1b[1;1R");
+            0
+        }
+        _ => 0,
+    };
+}
+
+/// Puts bytes into what the program will read next.
+fn reply(bytes: &[u8]) {
+    for byte in bytes {
+        push(*byte);
     }
 }
 
