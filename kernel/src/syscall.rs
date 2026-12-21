@@ -38,6 +38,7 @@ pub const SYS_OPENAT: u64 = 257;
 pub const SYS_SENDFILE: u64 = 40;
 pub const SYS_WRITEV: u64 = 20;
 pub const SYS_FCNTL: u64 = 72;
+pub const SYS_GETPPID: u64 = 110;
 pub const SYS_GETDENTS64: u64 = 217;
 pub const SYS_FORK: u64 = 57;
 pub const SYS_EXECVE: u64 = 59;
@@ -90,6 +91,7 @@ pub fn dispatch(number: u64, context: &mut crate::process::Context) -> u64 {
         SYS_SENDFILE => sendfile(first, second, fourth as usize) as u64,
         SYS_WRITEV => writev(first, second as *const u8, third as usize) as u64,
         SYS_FCNTL => 0,
+        SYS_GETPPID => 1,
         SYS_CLOSE => close(first) as u64,
         SYS_FSTAT => fstat(first, second as *mut u8) as u64,
         SYS_MMAP => mmap(second as usize) as u64,

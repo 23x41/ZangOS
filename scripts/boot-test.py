@@ -192,7 +192,7 @@ SESSIONS = [
         "wait": ["TICKS: 200"],
         "keys": [("n", "ELF: loaded /busybox")],
         "expect": [
-            "readme.txt",
+            "hello from the shell",
         ],
         "absent": [
             "unknown number",
