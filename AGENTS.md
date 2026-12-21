@@ -49,6 +49,11 @@ One piece of work per commit. The message says what changed and why; a bug fix s
 The author and committer are the repository owner's account, and no tool or agent name appears in
 the author, the committer, the message or a pull request.
 
+A commit has one author and no co-author: no `Co-authored-by` trailer, and no other name in the
+author, the committer, the message, the title of a pull request or its body. A tool that helped
+write a change is not part of who wrote it, and a name beside the owner's on a commit says
+otherwise to everyone who reads the history.
+
 ## 8. Honest status
 
 `README.md` says what works today and what does not, `PROGRESS.md` records what each milestone
