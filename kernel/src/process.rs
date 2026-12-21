@@ -200,27 +200,6 @@ pub fn stop(context: &Context, status: i64) -> ! {
     block(context)
 }
 
-/// Prints what every process is doing, for a fault or a stop that has to be
-/// explained rather than guessed at.
-pub fn dump() {
-    for index in 0..MAX {
-        let process = unsafe { *entry(index) };
-        if !process.used {
-            continue;
-        }
-        crate::print_line(&format_args!(
-            "PROC: {} pid {} running {} waiting {} on {} stopped {} exited {}",
-            index,
-            process.pid,
-            index == running(),
-            process.waiting,
-            process.waiting_on,
-            process.stopped,
-            process.exited
-        ));
-    }
-}
-
 /// Continues a stopped process, so it carries on where it was stopped.
 pub fn continue_process(pid: u64) {
     for index in 0..MAX {
