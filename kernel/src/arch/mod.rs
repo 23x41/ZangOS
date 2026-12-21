@@ -3,6 +3,9 @@
 //! The rest of the kernel talks to the machine through this module: no other
 //! file contains assembly or writes to a hardware port. What a new
 //! architecture has to provide is written down in docs/arch-porting.md.
+//!
+//! The tree under an architecture follows Linux's `arch/x86/` layout
+//! (Linux 7.3.10): `boot/`, `entry/`, `include/`, `kernel/`, `lib/` and `mm/`.
 
 #[cfg(target_arch = "x86_64")]
 pub mod x86_64;
@@ -14,8 +17,11 @@ pub const ELF_CLASS: u8 = 2;
 #[cfg(target_arch = "x86_64")]
 pub const POINTER_BYTES: usize = 8;
 
-pub use context::Context;
 #[cfg(target_arch = "x86_64")]
 pub use x86_64::{
-    abi, context, gdt, interrupts, keyboard, paging, pic, port, stack, timer, usermode,
+    entry::usermode,
+    include::{abi, context::Context},
+    kernel::{gdt, interrupts, keyboard, pic, stack, timer},
+    lib::port,
+    mm::paging,
 };
