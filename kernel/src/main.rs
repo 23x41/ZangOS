@@ -162,6 +162,15 @@ pub extern "C" fn kmain() -> ! {
             if name.is(b'y') {
                 run_program("busybox");
             }
+            if name.is(b'o') {
+                run_program_with(
+                    "busybox",
+                    &["busybox", "echo", "hello from a busybox applet"],
+                );
+            }
+            if name.is(b'x') {
+                run_program_with("busybox", &["busybox", "ls", "/docs"]);
+            }
         }
 
         let ticks = timer::ticks();
@@ -174,6 +183,11 @@ pub extern "C" fn kmain() -> ! {
 
 /// Builds a process, loads a program from the disk into it, and runs it.
 fn run_program(name: &'static str) -> ! {
+    run_program_with(name, &[])
+}
+
+/// Builds a process, loads a program and starts it with arguments.
+fn run_program_with(name: &'static str, args: &[&str]) -> ! {
     let Some(space) = paging::create() else {
         print_line(&format_args!("MEM: no room for a process"));
         halt();
@@ -197,6 +211,7 @@ fn run_program(name: &'static str) -> ! {
                     phnum: loaded.phnum,
                     name,
                 },
+                args,
             );
             paging::enter(&space);
             usermode::enter_at(loaded.entry, stack)
