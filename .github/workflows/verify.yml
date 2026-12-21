@@ -58,7 +58,7 @@ jobs:
         run: |
           curl -fsSL https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-7.3.10.tar.xz \
             | tar -tJf - > /tmp/linux-tree.txt
-          ./x tree --listing /tmp/linux-tree.txt
+          ./x tree --gap --listing /tmp/linux-tree.txt
 
       - name: Boot in QEMU and read a key
         run: ./x test

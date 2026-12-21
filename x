@@ -60,6 +60,7 @@ case "${1:-build}" in
         ;;
     tree)
         # How far this tree is from Linux 7.3.10's, level by level.
+        shift
         python3 scripts/tree-check.py "$@"
         ;;
     fmt)
