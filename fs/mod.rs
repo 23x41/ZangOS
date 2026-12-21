@@ -1,11 +1,8 @@
-//! A small filesystem on the disk.
-//!
-//! The layout is deliberately small: one sector holding a superblock (magic
-//! `ZFS1`, a file count, then one 24-byte entry per file) and the file data in
-//! the sectors after it. The image builder writes it; the kernel reads it and
-//! can write a file's sectors back.
+//! The filesystem on the disk, and the programs loaded out of it.
 
-use crate::disk;
+pub mod elf;
+
+use crate::drivers::disk;
 
 const SUPERBLOCK_LBA: u32 = 201;
 /// The directory takes four sectors; the first one holds the magic and the

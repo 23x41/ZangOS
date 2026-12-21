@@ -227,9 +227,9 @@ pub fn init_syscall() {
 #[no_mangle]
 pub extern "C" fn syscall_fast(number: u64, context: *mut crate::arch::Context) {
     let context = unsafe { &mut *context };
-    let result = crate::syscall::dispatch(number, context);
+    let result = crate::kernel::syscall::dispatch(number, context);
     context.rax = result;
-    crate::process::save(context);
+    crate::kernel::process::save(context);
     resume(context)
 }
 

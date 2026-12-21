@@ -67,7 +67,7 @@ struct Process {
     /// The files this process has open. A descriptor belongs to the program
     /// that opened it: another program's opens must not appear in it, and a
     /// program that replaces itself must not take the shell's away.
-    fds: [crate::syscall::OpenFile; crate::syscall::MAX_FDS],
+    fds: [crate::kernel::syscall::OpenFile; crate::kernel::syscall::MAX_FDS],
     handlers: [u64; 8],
     restorers: [u64; 8],
     /// Where the program was when the handler was called, so it can go back.
@@ -90,9 +90,9 @@ const EMPTY: Process = Process {
     status_at: 0,
     space: Space { pml4: 0, window: 0 },
     context: NO_CONTEXT,
-    heap_top: crate::syscall::HEAP_START,
-    mmap_top: crate::syscall::MMAP_START,
-    fds: [crate::syscall::CLOSED; crate::syscall::MAX_FDS],
+    heap_top: crate::kernel::syscall::HEAP_START,
+    mmap_top: crate::kernel::syscall::MMAP_START,
+    fds: [crate::kernel::syscall::CLOSED; crate::kernel::syscall::MAX_FDS],
     handlers: [0; 8],
     restorers: [0; 8],
     interrupted: NO_CONTEXT,
@@ -136,9 +136,9 @@ pub fn start(space: Space) {
             pid: 1,
             parent: 0,
             space,
-            fds: [crate::syscall::CLOSED; crate::syscall::MAX_FDS],
-            heap_top: crate::syscall::HEAP_START,
-            mmap_top: crate::syscall::MMAP_START,
+            fds: [crate::kernel::syscall::CLOSED; crate::kernel::syscall::MAX_FDS],
+            heap_top: crate::kernel::syscall::HEAP_START,
+            mmap_top: crate::kernel::syscall::MMAP_START,
             ..EMPTY
         });
         CURRENT = 0;
@@ -227,7 +227,7 @@ pub fn continue_process(pid: u64) {
             if (*process).used && (*process).stopped && (pid == 0 || (*process).pid == pid) {
                 (*process).stopped = false;
                 (*process).stop_reported = false;
-                crate::print_line(&format_args!(
+                crate::lib::print_line(&format_args!(
                     "CONTINUE: process {} runs again",
                     (*process).pid
                 ));
@@ -273,7 +273,7 @@ pub fn wake_waiters() {
 }
 
 /// The running process's open files.
-pub fn fds() -> *mut crate::syscall::OpenFile {
+pub fn fds() -> *mut crate::kernel::syscall::OpenFile {
     unsafe { (*entry(running())).fds.as_mut_ptr() }
 }
 

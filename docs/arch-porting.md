@@ -1,8 +1,8 @@
 # Porting ZangOS to another architecture
 
-The kernel is split in two: everything under `kernel/src/arch/x86_64/` is about
+The kernel is split in two: everything under `arch/x86_64/` is about
 the machine, and everything else is about the system. A new architecture is a
-new folder under `kernel/src/arch/`, chosen in `kernel/src/arch/mod.rs`, that
+new folder under `arch/`, chosen in `arch/mod.rs`, that
 provides the items below. Nothing outside `arch/` contains assembly or writes to
 a hardware port.
 
@@ -26,7 +26,7 @@ longer has.
 
 ## What a new architecture has to provide
 
-The names are the interface `kernel/src/arch/mod.rs` re-exports; a port may
+The names are the interface `arch/mod.rs` re-exports; a port may
 implement them however its machine works. `arch/mod.rs` is the one file that
 names an architecture: it picks the folder and re-exports it, and it is the only
 file in the kernel with a `target_arch` condition.
@@ -38,7 +38,7 @@ because a page table is a shape the instruction set defines.
 
 - The `SYS_*` numbers the kernel dispatches on, and
   `arguments(&Context) -> [u64; 6]`: the register each argument arrives in, in
-  order. `kernel/src/syscall.rs` holds no number and no register name of its
+  order. `kernel/syscall.rs` holds no number and no register name of its
   own; it asks this module.
 
 ### `context` - the saved registers
@@ -132,9 +132,9 @@ places a second architecture would have to look at:
 - **The system-call numbers are the machine's ABI**, and they come from the arch
   layer: `arch/x86_64/include/abi.rs` holds the numbers (`read` is 0, `write` is
   1, `mkdir` is 83) and `arguments(&Context)` says which register each argument
-  arrives in. `kernel/src/syscall.rs` names neither. A machine that numbers its
+  arrives in. `kernel/syscall.rs` names neither. A machine that numbers its
   calls differently supplies its own `abi` module.
-- **The initial stack layout in `kernel/src/stack.rs`** is the Linux process
+- **The initial stack layout in `arch/x86_64/kernel/stack.rs`** is the Linux process
   start: `argc`, `argv`, `envp`, `auxv` and the `AT_*` entries, with the pointer
   the ABI names in the registers. It is Linux-generic but not
   architecture-generic.
@@ -143,7 +143,7 @@ places a second architecture would have to look at:
   and refuses anything else. What is still assumed is that the rest of the
   kernel, and every structure it builds for a program, uses the same pointer
   width.
-- **The device drivers in `kernel/src/drivers/`** (the ATA disk, the COM1 serial
+- **The device drivers in `drivers/`** (the ATA disk, the COM1 serial
   port and the 0xB8000 text buffer) are the only code outside `arch/` that
   touches a device, and they reach it through `crate::arch::port::Port`. They are not in
   `arch/` because a disk and a screen are devices rather than the instruction

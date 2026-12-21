@@ -74,7 +74,7 @@ pub fn dump_recent() {
     for (index, slot) in line.iter_mut().enumerate() {
         *slot = unsafe { *at.add((start + index) % 8) };
     }
-    crate::print_line(&format_args!(
+    crate::lib::print_line(&format_args!(
         "CALLS: {} {} {} {} {} {} {} {}",
         line[0], line[1], line[2], line[3], line[4], line[5], line[6], line[7]
     ));
@@ -85,8 +85,8 @@ pub fn dump_recent() {
 pub fn dispatch(number: u64, context: &mut crate::arch::Context) -> u64 {
     // A stop or an interrupt typed at the terminal, delivered to the program in
     // front of it, whether it was waiting for a key or running.
-    crate::console::stop_now(context);
-    crate::console::interrupt_now(context);
+    crate::drivers::console::stop_now(context);
+    crate::drivers::console::interrupt_now(context);
     unsafe {
         core::ptr::write(core::ptr::addr_of_mut!(LAST), number);
     }
@@ -94,7 +94,7 @@ pub fn dispatch(number: u64, context: &mut crate::arch::Context) -> u64 {
     // The thread pointer is a register of the machine, and a program that has
     // just been given the machine may be carrying another program's. Setting it
     // from the process that is running now makes that impossible to inherit.
-    crate::usermode::set_fs_base(crate::process::fs_base());
+    crate::arch::usermode::set_fs_base(crate::kernel::process::fs_base());
     let arguments = crate::arch::abi::arguments(context);
     let (first, second, third, fourth) = (arguments[0], arguments[1], arguments[2], arguments[3]);
     match number {
@@ -110,14 +110,14 @@ pub fn dispatch(number: u64, context: &mut crate::arch::Context) -> u64 {
         // it is in the background stops itself before every read, so the answer
         // here decides whether a prompt ever comes back.
         SYS_SETPGID => 0,
-        SYS_GETPGRP | SYS_GETPGID | SYS_GETSID => crate::process::current(),
+        SYS_GETPGRP | SYS_GETPGID | SYS_GETSID => crate::kernel::process::current(),
         // Signals are not delivered yet; a program that sends one to itself is
         // not stopped by it.
         // A continue is the one signal that does something: it gives a stopped
         // process the machine back.
         SYS_KILL => {
             if second == 18 {
-                crate::process::continue_process(if first as i64 > 0 { first } else { 0 });
+                crate::kernel::process::continue_process(if first as i64 > 0 { first } else { 0 });
             }
             0
         }
@@ -125,7 +125,7 @@ pub fn dispatch(number: u64, context: &mut crate::arch::Context) -> u64 {
         SYS_FSTAT => fstat(first, second as *mut u8) as u64,
         SYS_MMAP => mmap(second as usize) as u64,
         SYS_BRK => brk(first),
-        SYS_GETPID => crate::process::current(),
+        SYS_GETPID => crate::kernel::process::current(),
         SYS_STAT | SYS_LSTAT => stat(
             first as *const u8,
             c_string(first as *const u8).1,
@@ -160,18 +160,18 @@ pub fn dispatch(number: u64, context: &mut crate::arch::Context) -> u64 {
         SYS_NANOSLEEP => nanosleep(first as *const u8) as u64,
         SYS_EXECVE => execve(first as *const u8, c_string(first as *const u8).1, second),
         SYS_WAIT4 => {
-            let pid = crate::process::wait(context, first as i64, second, third);
-            if pid == crate::process::NO_CHILD {
+            let pid = crate::kernel::process::wait(context, first as i64, second, third);
+            if pid == crate::kernel::process::NO_CHILD {
                 ECHILD as u64
             } else {
                 pid
             }
         }
-        SYS_FORK => match crate::process::fork(context) {
+        SYS_FORK => match crate::kernel::process::fork(context) {
             Ok(pid) => {
-                crate::print_line(&format_args!(
+                crate::lib::print_line(&format_args!(
                     "FORK: {} forked {}",
-                    crate::process::current(),
+                    crate::kernel::process::current(),
                     pid
                 ));
                 pid
@@ -183,21 +183,21 @@ pub fn dispatch(number: u64, context: &mut crate::arch::Context) -> u64 {
         SYS_UNAME => uname(first as *mut u8),
         SYS_IOCTL => ioctl(first, second, third as *mut u8) as u64,
         SYS_GETUID | SYS_GETGID | SYS_GETEUID | SYS_GETEGID => 0,
-        SYS_GETTID | SYS_SET_TID_ADDRESS => crate::process::current(),
+        SYS_GETTID | SYS_SET_TID_ADDRESS => crate::kernel::process::current(),
         SYS_ARCH_PRCTL => arch_prctl(first, second),
         SYS_RT_SIGACTION => sigaction(first, second as *const u8) as u64,
         SYS_RT_SIGPROCMASK | SYS_SET_ROBUST_LIST => 0,
         SYS_RT_SIGRETURN => return_to_interrupted(context),
         SYS_EXIT_GROUP => {
-            crate::print_line(&format_args!("SYSCALL: exit_group({}) from ring 3", first));
-            crate::process::exit(first as i64)
+            crate::lib::print_line(&format_args!("SYSCALL: exit_group({}) from ring 3", first));
+            crate::kernel::process::exit(first as i64)
         }
         SYS_EXIT => {
-            crate::print_line(&format_args!("SYSCALL: exit({}) from ring 3", first));
-            crate::process::exit(first as i64)
+            crate::lib::print_line(&format_args!("SYSCALL: exit({}) from ring 3", first));
+            crate::kernel::process::exit(first as i64)
         }
         _ => {
-            crate::print_line(&format_args!("SYSCALL: unknown number {}", number));
+            crate::lib::print_line(&format_args!("SYSCALL: unknown number {}", number));
             (-38i64) as u64 // ENOSYS
         }
     }
@@ -231,7 +231,7 @@ fn execve(path: *const u8, length: usize, argv: u64) -> u64 {
         count += 1;
     }
     let Some(index) = resolve_path(full) else {
-        crate::print_line(&format_args!("EXEC: no program called {}", full));
+        crate::lib::print_line(&format_args!("EXEC: no program called {}", full));
         return ENOENT as u64;
     };
     let mut list: [&str; 8] = [""; 8];
@@ -239,14 +239,14 @@ fn execve(path: *const u8, length: usize, argv: u64) -> u64 {
         list[slot] = core::str::from_utf8(argument).unwrap_or("");
     }
     let args: &[&str] = &list[..count.max(1)];
-    match crate::elf::load(index, &crate::process::space()) {
+    match crate::fs::elf::load(index, &crate::kernel::process::space()) {
         Ok(loaded) => {
             reset();
             // The old program's thread pointer points into memory the new
             // program has just overwritten. A new program starts with none and
             // sets its own, which is what a fresh start looks like.
-            crate::usermode::set_fs_base(0);
-            let space = crate::process::space();
+            crate::arch::usermode::set_fs_base(0);
+            let space = crate::kernel::process::space();
             let stack = crate::arch::stack::build(
                 Some(&space),
                 &crate::arch::stack::Start {
@@ -258,14 +258,14 @@ fn execve(path: *const u8, length: usize, argv: u64) -> u64 {
                 },
                 args,
             );
-            crate::print_line(&format_args!(
+            crate::lib::print_line(&format_args!(
                 "EXEC: {} at entry 0x{:x}, stack 0x{:x}, {} argument(s)",
                 name, loaded.entry, stack, count
             ));
-            crate::usermode::enter_at(loaded.entry, stack)
+            crate::arch::usermode::enter_at(loaded.entry, stack)
         }
         Err(reason) => {
-            crate::print_line(&format_args!("EXEC: {}", reason));
+            crate::lib::print_line(&format_args!("EXEC: {}", reason));
             ENOENT as u64
         }
     }
@@ -273,11 +273,11 @@ fn execve(path: *const u8, length: usize, argv: u64) -> u64 {
 
 /// What the descriptor table holds, for a fault that has to be explained.
 pub fn dump_fds() {
-    let table = crate::process::fds() as *const OpenFile;
+    let table = crate::kernel::process::fds() as *const OpenFile;
     for slot in 0..MAX_FDS {
         let entry = unsafe { *table.add(slot) };
         if entry.open {
-            crate::print_line(&format_args!(
+            crate::lib::print_line(&format_args!(
                 "FD: {} is file {} at {}",
                 slot, entry.file, entry.offset
             ));
@@ -290,13 +290,13 @@ pub fn dump_fds() {
 /// opens a file and puts it on descriptor 1 before running a command expects
 /// the command to write into that file, not into the terminal.
 fn reset() {
-    crate::process::set_heap_top(HEAP_START);
-    crate::process::set_mmap_top(MMAP_START);
+    crate::kernel::process::set_heap_top(HEAP_START);
+    crate::kernel::process::set_mmap_top(MMAP_START);
     // A program is promised that the memory it asks for is zero. The heap and
     // the mmap region were the old program's, and it wrote in them, so they are
     // cleared before the new program can ask.
-    let space = crate::process::space();
-    let heap = crate::paging::physical(&space, HEAP_START) as *mut u8;
+    let space = crate::kernel::process::space();
+    let heap = crate::arch::paging::physical(&space, HEAP_START) as *mut u8;
     unsafe {
         core::ptr::write_bytes(heap, 0, (MMAP_END - HEAP_START) as usize);
     }
@@ -309,7 +309,7 @@ fn reset() {
 const POLLIN: i16 = 0x1;
 
 fn poll(fds: *mut u8, count: u64, timeout: i32) -> i64 {
-    let start = crate::timer::ticks();
+    let start = crate::arch::timer::ticks();
     loop {
         let mut ready = 0i64;
         for index in 0..count as usize {
@@ -319,7 +319,7 @@ fn poll(fds: *mut u8, count: u64, timeout: i32) -> i64 {
             let mut revents = 0i16;
             if fd >= 0 {
                 if fd <= 2 {
-                    if crate::console::available() && events & POLLIN != 0 {
+                    if crate::drivers::console::available() && events & POLLIN != 0 {
                         revents |= POLLIN;
                     }
                 } else if let Some(entry) = open_file(fd as usize) {
@@ -338,7 +338,7 @@ fn poll(fds: *mut u8, count: u64, timeout: i32) -> i64 {
         }
         if timeout > 0 {
             // A hundred ticks a second, so a millisecond is a hundredth of one.
-            let elapsed = crate::timer::ticks().wrapping_sub(start);
+            let elapsed = crate::arch::timer::ticks().wrapping_sub(start);
             if elapsed * 10 >= timeout as u64 {
                 return 0;
             }
@@ -354,7 +354,7 @@ fn open_file(slot: usize) -> Option<bool> {
         return None;
     }
     unsafe {
-        let table = crate::process::fds() as *const OpenFile;
+        let table = crate::kernel::process::fds() as *const OpenFile;
         Some((*table.add(slot)).open)
     }
 }
@@ -430,14 +430,14 @@ fn ioctl(fd: u64, request: u64, argument: *mut u8) -> i64 {
             // far as a line at a time and echoing go: a line editor turns both
             // off and does the editing itself.
             let local = get_word(argument, ICANON_AT);
-            crate::console::set_mode(local & ICANON != 0, local & ECHO != 0);
+            crate::drivers::console::set_mode(local & ICANON != 0, local & ECHO != 0);
             0
         }
         TIOCGPGRP => {
             put_bytes(
                 argument,
                 0,
-                &(crate::process::current() as u32).to_le_bytes(),
+                &(crate::kernel::process::current() as u32).to_le_bytes(),
             );
             0
         }
@@ -482,9 +482,9 @@ fn write(context: &mut crate::arch::Context, fd: u64, buffer: *const u8, count: 
     }
     for index in 0..count {
         let byte = unsafe { core::ptr::read_volatile(buffer.add(index)) };
-        crate::serial::write_byte(byte);
-        crate::vga::write_byte(byte);
-        crate::console::output(byte);
+        crate::drivers::serial::write_byte(byte);
+        crate::drivers::vga::write_byte(byte);
+        crate::drivers::console::output(byte);
     }
     count as i64
 }
@@ -495,9 +495,9 @@ fn write(context: &mut crate::arch::Context, fd: u64, buffer: *const u8, count: 
 fn nanosleep(request: *const u8) -> i64 {
     let seconds = get_word64(request, 0);
     let nanoseconds = get_word64(request, 8);
-    let start = crate::timer::ticks();
+    let start = crate::arch::timer::ticks();
     let want = seconds.saturating_mul(100) + nanoseconds.div_ceil(10_000_000);
-    while crate::timer::ticks().wrapping_sub(start) < want {
+    while crate::arch::timer::ticks().wrapping_sub(start) < want {
         // The clock interrupt is what ends the wait.
         crate::arch::interrupts::wait_for_interrupt();
     }
@@ -519,7 +519,7 @@ fn write_file(fd: u64, buffer: *const u8, count: usize) -> i64 {
         return EBADF;
     }
     unsafe {
-        let table = crate::process::fds();
+        let table = crate::kernel::process::fds();
         let entry = &mut *table.add(slot);
         if !entry.open {
             return EBADF;
@@ -581,7 +581,7 @@ fn getcwd(buffer: *mut u8, size: usize) -> u64 {
         return EINVAL as u64;
     }
     let mut path = [0u8; 256];
-    let current = crate::process::cwd();
+    let current = crate::kernel::process::cwd();
     let length = if current == crate::fs::ROOT_ID {
         path[0] = b'/';
         1
@@ -619,7 +619,7 @@ fn chdir(path: *const u8) -> i64 {
         return ENOENT;
     };
     if index == fs::ROOT_INDEX {
-        crate::process::set_cwd(crate::fs::ROOT_ID);
+        crate::kernel::process::set_cwd(crate::fs::ROOT_ID);
         return 0;
     }
     let Some(entry) = fs::get(index) else {
@@ -628,7 +628,7 @@ fn chdir(path: *const u8) -> i64 {
     if !entry.is_dir() {
         return ENOTDIR;
     }
-    crate::process::set_cwd(index as u32);
+    crate::kernel::process::set_cwd(index as u32);
     0
 }
 
@@ -779,13 +779,13 @@ fn resolve_path(name: &str) -> Option<usize> {
     if name.starts_with('/') {
         fs::resolve(name)
     } else {
-        fs::resolve_in(name, crate::process::cwd())
+        fs::resolve_in(name, crate::kernel::process::cwd())
     }
 }
 
 /// The wall clock, counted from boot: the timer ticks a hundred times a second.
 fn clock_gettime(out: *mut u8) -> u64 {
-    let ticks = crate::timer::ticks();
+    let ticks = crate::arch::timer::ticks();
     unsafe {
         core::ptr::write_unaligned(out as *mut u64, ticks / 100);
         core::ptr::write_unaligned(out.add(8) as *mut u64, (ticks % 100) * 10_000_000);
@@ -794,7 +794,7 @@ fn clock_gettime(out: *mut u8) -> u64 {
 }
 
 fn gettimeofday(out: *mut u8) -> u64 {
-    let ticks = crate::timer::ticks();
+    let ticks = crate::arch::timer::ticks();
     unsafe {
         core::ptr::write_unaligned(out as *mut u64, ticks / 100);
         core::ptr::write_unaligned(out.add(8) as *mut u64, (ticks % 100) * 10_000);
@@ -807,10 +807,10 @@ fn gettimeofday(out: *mut u8) -> u64 {
 fn arch_prctl(code: u64, address: u64) -> u64 {
     match code {
         0x1002 => {
-            crate::process::set_fs_base(address);
+            crate::kernel::process::set_fs_base(address);
             0
         }
-        0x1001 => crate::usermode::fs_base(),
+        0x1001 => crate::arch::usermode::fs_base(),
         _ => EINVAL as u64,
     }
 }
@@ -823,7 +823,7 @@ fn getdents64(fd: u64, buffer: *mut u8, count: usize) -> i64 {
         return EBADF;
     }
     unsafe {
-        let table = crate::process::fds();
+        let table = crate::kernel::process::fds();
         let entry = &mut *table.add(slot);
         if !entry.open {
             return EBADF;
@@ -961,7 +961,10 @@ fn open(path: *const u8, flags: u64) -> i64 {
                 match fs::create(leaf, parent, 0) {
                     Ok(index) => index,
                     Err(reason) => {
-                        crate::print_line(&format_args!("FS: cannot create {}: {}", leaf, reason));
+                        crate::lib::print_line(&format_args!(
+                            "FS: cannot create {}: {}",
+                            leaf, reason
+                        ));
                         return EACCES;
                     }
                 }
@@ -974,7 +977,7 @@ fn open(path: *const u8, flags: u64) -> i64 {
     // that file instead of the next command.
     for slot in 3..MAX_FDS {
         unsafe {
-            let table = crate::process::fds();
+            let table = crate::kernel::process::fds();
             let entry = table.add(slot);
             if !(*entry).open {
                 entry.write(OpenFile {
@@ -999,27 +1002,27 @@ fn sigaction(signal: u64, action: *const u8) -> i64 {
     }
     let handler = get_word64(action, 0);
     let restorer = get_word64(action, 16);
-    crate::process::set_handler(signal, handler, restorer);
+    crate::kernel::process::set_handler(signal, handler, restorer);
     0
 }
 
 /// Returns from a signal handler to where the program was when it was called.
 fn return_to_interrupted(context: &mut crate::arch::Context) -> u64 {
-    let Some(interrupted) = crate::process::interrupted() else {
+    let Some(interrupted) = crate::kernel::process::interrupted() else {
         return EINVAL as u64;
     };
     *context = interrupted;
-    unsafe { crate::usermode::resume_user(context) }
+    unsafe { crate::arch::usermode::resume_user(context) }
 }
 
 fn read(context: &mut crate::arch::Context, fd: u64, buffer: *mut u8, count: usize) -> i64 {
     // A program that reads descriptor 0 without having opened anything on it is
     // reading the keyboard, and so is a program that opened the terminal.
     if fd == 0 && !is_open(0) {
-        return crate::console::read(context, buffer, count);
+        return crate::drivers::console::read(context, buffer, count);
     }
     if is_terminal(fd) {
-        return crate::console::read(context, buffer, count);
+        return crate::drivers::console::read(context, buffer, count);
     }
     if pipe_of(fd).is_some() {
         return pipe_read(context, fd, buffer, count);
@@ -1033,7 +1036,7 @@ fn is_open(fd: u64) -> bool {
     if slot >= MAX_FDS {
         return false;
     }
-    let table = crate::process::fds() as *const OpenFile;
+    let table = crate::kernel::process::fds() as *const OpenFile;
     unsafe { (*table.add(slot)).open }
 }
 
@@ -1043,7 +1046,7 @@ fn is_terminal(fd: u64) -> bool {
     if slot >= MAX_FDS {
         return false;
     }
-    let table = crate::process::fds() as *const OpenFile;
+    let table = crate::kernel::process::fds() as *const OpenFile;
     let entry = unsafe { *table.add(slot) };
     entry.open && entry.file == CONSOLE_FILE
 }
@@ -1063,7 +1066,7 @@ fn read_file(fd: u64, buffer: *mut u8, count: usize) -> i64 {
         return EBADF;
     }
     unsafe {
-        let table = crate::process::fds();
+        let table = crate::kernel::process::fds();
         let entry = &mut *table.add(slot);
         if !entry.open {
             return EBADF;
@@ -1099,7 +1102,7 @@ fn close(fd: u64) -> i64 {
         return EBADF;
     }
     unsafe {
-        let table = crate::process::fds();
+        let table = crate::kernel::process::fds();
         let entry = &mut *table.add(slot);
         if !entry.open {
             return EBADF;
@@ -1117,7 +1120,7 @@ fn close(fd: u64) -> i64 {
             if pipe.readers == 0 && pipe.writers == 0 {
                 pipe.used = false;
             }
-            crate::process::wake_waiters();
+            crate::kernel::process::wake_waiters();
         }
         0
     }
@@ -1143,7 +1146,7 @@ fn fstat(fd: u64, buffer: *mut u8) -> i64 {
         return EBADF;
     }
     unsafe {
-        let table = crate::process::fds();
+        let table = crate::kernel::process::fds();
         let entry = &*table.add(slot);
         if !entry.open {
             return EBADF;
@@ -1173,7 +1176,7 @@ fn lseek(fd: u64, offset: i64, whence: u64) -> u64 {
         return EBADF as u64;
     }
     unsafe {
-        let table = crate::process::fds();
+        let table = crate::kernel::process::fds();
         let entry = &mut *table.add(slot);
         if !entry.open {
             return EBADF as u64;
@@ -1246,7 +1249,7 @@ fn pipe(fds: *mut u8) -> i64 {
     if which == usize::MAX {
         return EBADF;
     }
-    let table = crate::process::fds();
+    let table = crate::kernel::process::fds();
     let mut ends = [usize::MAX; 2];
     for slot in 3..MAX_FDS {
         let entry = unsafe { &mut *table.add(slot) };
@@ -1291,7 +1294,7 @@ fn pipe_of(fd: u64) -> Option<(usize, bool)> {
     if slot >= MAX_FDS {
         return None;
     }
-    let table = crate::process::fds() as *const OpenFile;
+    let table = crate::kernel::process::fds() as *const OpenFile;
     let entry = unsafe { *table.add(slot) };
     if !entry.open || entry.pipe == usize::MAX {
         return None;
@@ -1313,7 +1316,7 @@ fn pipe_read(context: &mut crate::arch::Context, fd: u64, buffer: *mut u8, count
             pipe.tail = (pipe.tail + 1) % PIPE_SIZE;
             copied += 1;
         }
-        crate::process::wake_waiters();
+        crate::kernel::process::wake_waiters();
         return copied as i64;
     }
     // Nothing in it and nobody left to write: the end of the data.
@@ -1323,7 +1326,7 @@ fn pipe_read(context: &mut crate::arch::Context, fd: u64, buffer: *mut u8, count
     // Someone is still writing: wait, and start this call again when there is
     // something to read.
     context.rip -= 2;
-    crate::process::block(context)
+    crate::kernel::process::block(context)
 }
 
 fn pipe_write(context: &mut crate::arch::Context, fd: u64, buffer: *const u8, count: usize) -> i64 {
@@ -1342,11 +1345,11 @@ fn pipe_write(context: &mut crate::arch::Context, fd: u64, buffer: *const u8, co
         pipe.head = (pipe.head + 1) % PIPE_SIZE;
         written += 1;
     }
-    crate::process::wake_waiters();
+    crate::kernel::process::wake_waiters();
     if written < count {
         // No room: let the reader run, and come back to this call when there is.
         context.rip -= 2;
-        crate::process::block(context)
+        crate::kernel::process::block(context)
     }
     written as i64
 }
@@ -1367,7 +1370,7 @@ fn fcntl(fd: u64, request: u64, argument: u64) -> i64 {
             if slot >= MAX_FDS {
                 return EBADF;
             }
-            let table = crate::process::fds();
+            let table = crate::kernel::process::fds();
             unsafe {
                 if !(*table.add(slot)).open {
                     return EBADF;
@@ -1394,7 +1397,7 @@ fn dup2(from: u64, to: u64) -> u64 {
         return EBADF as u64;
     }
     unsafe {
-        let table = crate::process::fds();
+        let table = crate::kernel::process::fds();
         if !(*table.add(from)).open {
             return EBADF as u64;
         }
@@ -1435,11 +1438,11 @@ const MMAP_END: u64 = 0xC0_0000;
 
 fn mmap(length: usize) -> i64 {
     let rounded = (length as u64).div_ceil(4096) * 4096;
-    let start = crate::process::mmap_top();
+    let start = crate::kernel::process::mmap_top();
     if start + rounded > MMAP_END {
         return ENOMEM;
     }
-    crate::process::set_mmap_top(start + rounded);
+    crate::kernel::process::set_mmap_top(start + rounded);
     start as i64
 }
 
@@ -1448,7 +1451,7 @@ fn brk(address: u64) -> u64 {
         if !(HEAP_START..=HEAP_END).contains(&address) {
             return ENOMEM as u64;
         }
-        crate::process::set_heap_top(address);
+        crate::kernel::process::set_heap_top(address);
     }
-    crate::process::heap_top()
+    crate::kernel::process::heap_top()
 }

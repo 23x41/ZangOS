@@ -1,6 +1,15 @@
-[workspace]
-resolver = "2"
-members = ["kernel"]
+[package]
+name = "zangos-kernel"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+# The crate root is main.rs at the top of the repository, so a module declared
+# in it is a folder at the top: `mod fs;` is fs/, `mod mm;` is mm/, the way the
+# Linux tree reads.
+[[bin]]
+name = "zangos-kernel"
+path = "main.rs"
 
 [profile.release]
 panic = "abort"

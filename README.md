@@ -90,7 +90,7 @@ Four keys do something:
 
 | | |
 | --- | --- |
-| Reference kernel | Linux 7.3.10, the current stable (per kernel.org at the time of writing); the tree under `kernel/src/arch/` follows its `arch/x86/` layout |
+| Reference kernel | Linux 7.3.10, the current stable (per kernel.org at the time of writing); the tree under `arch/` follows its `arch/x86/` layout |
 | Language | Rust, `no_std` |
 | Architecture | x86-64 first. Other architectures are out of scope for now |
 | Boot | BIOS from a disk image today; UEFI on real hardware is the next boot target |
@@ -105,8 +105,15 @@ Four keys do something:
 
 ## Layout
 
-- `kernel/` — the kernel crate: the boot assembly (`src/boot.s`), the interrupt table, the timer,
-  the serial port, the VGA text screen, the PS/2 keyboard, the ATA driver and the filesystem
+- `main.rs` — the crate root: it declares the parts below, so `mod fs;` means the top-level `fs/`
+- `init/` — the startup code: what runs first once the machine is in long mode
+- `arch/` — the machine: boot assembly, tables and traps, page tables, the system-call entry
+- `kernel/` — the processes and the system calls they make
+- `fs/` — the filesystem on the disk and the programs loaded out of it
+- `mm/` — memory as the system sees it
+- `drivers/` — the terminal, the disk, the serial port and the text screen
+- `lib/` — small helpers: printing a line, and what the parts share
+- `include/` — declarations more than one part needs
 - `kernel/linker.ld` — the layout: boot sector at 0x7C00, second stage at 0x7E00, kernel after it
 - `scripts/mkimage.py` — turns the linked kernel into a bootable disk image
 - `scripts/boot-test.py` — boots the image in QEMU and checks what it does

@@ -263,7 +263,7 @@ pub extern "C" fn syscall_dispatch(frame: &Frame) {
             }
         }
         crate::arch::usermode::SYS_EXIT => {
-            crate::print_line(&format_args!("SYSCALL: exit({}) from ring 3", frame.rdi));
+            crate::lib::print_line(&format_args!("SYSCALL: exit({}) from ring 3", frame.rdi));
             loop {
                 unsafe {
                     core::arch::asm!("cli", "hlt", options(nomem, nostack));
@@ -271,7 +271,7 @@ pub extern "C" fn syscall_dispatch(frame: &Frame) {
             }
         }
         number => {
-            crate::print_line(&format_args!("SYSCALL: unknown number {}", number));
+            crate::lib::print_line(&format_args!("SYSCALL: unknown number {}", number));
             loop {
                 unsafe {
                     core::arch::asm!("cli", "hlt", options(nomem, nostack));
@@ -317,7 +317,7 @@ pub extern "C" fn irq_dispatch(vector: u64, frame: &mut Frame) {
             rsp: frame.rsp,
             rflags: frame.rflags,
         };
-        if let Some((space, next)) = crate::process::preempt(context) {
+        if let Some((space, next)) = crate::kernel::process::preempt(context) {
             crate::arch::paging::enter(&space);
             crate::arch::usermode::resume(&next);
         }
@@ -352,7 +352,7 @@ fn fault_address() -> u64 {
 
 #[no_mangle]
 pub extern "C" fn fault_dispatch(frame: &Frame) -> ! {
-    crate::print_line(&format_args!(
+    crate::lib::print_line(&format_args!(
         "FAULT: {} (vector {}, error 0x{:x}) at rip 0x{:016x} address 0x{:016x} rsp 0x{:016x} code 0x{:016x} last call {}",
         vector_name(frame.vector),
         frame.vector,
@@ -361,21 +361,21 @@ pub extern "C" fn fault_dispatch(frame: &Frame) -> ! {
         fault_address(),
         frame.rsp,
         fault_bytes(frame.rip),
-        unsafe { crate::syscall::LAST }
+        unsafe { crate::kernel::syscall::LAST }
     ));
-    crate::syscall::dump_fds();
-    crate::syscall::dump_recent();
+    crate::kernel::syscall::dump_fds();
+    crate::kernel::syscall::dump_recent();
     // The registers say which pointer was null: the fault address alone only
     // says where it was stored.
-    crate::print_line(&format_args!(
+    crate::lib::print_line(&format_args!(
         "REGS: rax 0x{:x} rbx 0x{:x} rcx 0x{:x} rdx 0x{:x} rsi 0x{:x} rdi 0x{:x} rbp 0x{:x}",
         frame.rax, frame.rbx, frame.rcx, frame.rdx, frame.rsi, frame.rdi, frame.rbp
     ));
-    crate::print_line(&format_args!(
+    crate::lib::print_line(&format_args!(
         "REGS: r8 0x{:x} r9 0x{:x} r10 0x{:x} r11 0x{:x} r12 0x{:x} r13 0x{:x} r14 0x{:x} r15 0x{:x}",
         frame.r8, frame.r9, frame.r10, frame.r11, frame.r12, frame.r13, frame.r14, frame.r15
     ));
-    crate::print_line(&format_args!(
+    crate::lib::print_line(&format_args!(
         "STACK: 0x{:x} 0x{:x} 0x{:x} 0x{:x} 0x{:x} 0x{:x} 0x{:x} 0x{:x}",
         word(frame.rsp),
         word(frame.rsp + 8),

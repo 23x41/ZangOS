@@ -77,7 +77,7 @@ pub fn read(context: &mut crate::arch::Context, buffer: *mut u8, count: usize) -
                 }
             }
             if take == 0 {
-                crate::print_line(&format_args!(
+                crate::lib::print_line(&format_args!(
                     "CONSOLE: nothing to give (asked {}, had {})",
                     count, available
                 ));
@@ -90,7 +90,7 @@ pub fn read(context: &mut crate::arch::Context, buffer: *mut u8, count: usize) -
             }
             return take as i64;
         }
-        crate::print_line(&format_args!(
+        crate::lib::print_line(&format_args!(
             "CONSOLE: waiting for a key (asked {})",
             count
         ));
@@ -143,12 +143,12 @@ pub fn stop_now(context: &mut crate::arch::Context) {
         return;
     }
     console.stop = false;
-    if let Some((handler, restorer)) = crate::process::handler(SIGNAL_STOP) {
-        crate::print_line(&format_args!(
+    if let Some((handler, restorer)) = crate::kernel::process::handler(SIGNAL_STOP) {
+        crate::lib::print_line(&format_args!(
             "SIGNAL: stop, calling the handler in process {}",
-            crate::process::current()
+            crate::kernel::process::current()
         ));
-        crate::process::set_interrupted(*context);
+        crate::kernel::process::set_interrupted(*context);
         let at = context.rsp - 8;
         unsafe { core::ptr::write_volatile(at as *mut u64, restorer) };
         context.rsp = at;
@@ -157,13 +157,13 @@ pub fn stop_now(context: &mut crate::arch::Context) {
         context.rax = 0;
         unsafe { crate::arch::usermode::resume_user(context) }
     }
-    crate::print_line(&format_args!(
+    crate::lib::print_line(&format_args!(
         "SIGNAL: stop, process {} stops",
-        crate::process::current()
+        crate::kernel::process::current()
     ));
     // A stopped process is reported to its parent the way an exit is, with the
     // status a stopped process has: the signal in the high byte and 0x7f below.
-    crate::process::stop(context, ((SIGNAL_STOP as i64) << 8) | 0x7f)
+    crate::kernel::process::stop(context, ((SIGNAL_STOP as i64) << 8) | 0x7f)
 }
 
 pub fn interrupt_now(context: &mut crate::arch::Context) {
@@ -176,12 +176,12 @@ pub fn interrupt_now(context: &mut crate::arch::Context) {
     // A program that asked to be called gets called: the handler runs on the
     // program's own stack, and the code the kernel puts under its return
     // address brings the program back to where it was interrupted.
-    if let Some((handler, restorer)) = crate::process::handler(SIGNAL_INTERRUPT) {
-        crate::print_line(&format_args!(
+    if let Some((handler, restorer)) = crate::kernel::process::handler(SIGNAL_INTERRUPT) {
+        crate::lib::print_line(&format_args!(
             "SIGNAL: interrupt, calling the handler in process {}",
-            crate::process::current()
+            crate::kernel::process::current()
         ));
-        crate::process::set_interrupted(*context);
+        crate::kernel::process::set_interrupted(*context);
         let at = context.rsp - 8;
         unsafe { core::ptr::write_volatile(at as *mut u64, restorer) };
         context.rsp = at;
@@ -190,11 +190,11 @@ pub fn interrupt_now(context: &mut crate::arch::Context) {
         context.rax = 0;
         unsafe { crate::arch::usermode::resume_user(context) }
     }
-    crate::print_line(&format_args!(
+    crate::lib::print_line(&format_args!(
         "SIGNAL: interrupt, process {} ends",
-        crate::process::current()
+        crate::kernel::process::current()
     ));
-    crate::process::exit(130)
+    crate::kernel::process::exit(130)
 }
 
 /// Whether a program can read something right now without waiting.

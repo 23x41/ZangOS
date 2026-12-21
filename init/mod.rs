@@ -1,24 +1,17 @@
-//! ZangOS kernel.
+//! The startup code.
 //!
 //! What runs today: the BIOS loads the kernel, the second stage enters 64-bit
 //! long mode with identity page tables, and this code takes over. It installs
 //! an interrupt descriptor table, prints its name to the screen and the serial
 //! port, and reads keys from the PS/2 keyboard.
 
-#![no_std]
-#![no_main]
-
 use crate::arch::{gdt, interrupts, keyboard, paging, pic, stack, timer, usermode};
 use crate::drivers::{disk, serial, vga};
+use crate::fs;
+use crate::fs::elf;
+use crate::kernel::process;
+use crate::lib::{print_line, LineWriter};
 use core::panic::PanicInfo;
-
-mod arch;
-mod console;
-mod drivers;
-mod elf;
-mod fs;
-mod process;
-mod syscall;
 
 const NAME: &str = "ZangOS";
 const VERSION: &str = "0.1";
@@ -261,25 +254,6 @@ fn run_builtin() -> ! {
 
 fn halt() -> ! {
     crate::arch::interrupts::stop()
-}
-
-/// One line to the screen and to the serial port at the same time, so what a
-/// person sees and what the boot test reads are the same text.
-pub fn print_line(args: &core::fmt::Arguments<'_>) {
-    let mut out = LineWriter;
-    let _ = core::fmt::write(&mut out, *args);
-    vga::newline();
-    serial::write_str("\n");
-}
-
-struct LineWriter;
-
-impl core::fmt::Write for LineWriter {
-    fn write_str(&mut self, s: &str) -> core::fmt::Result {
-        vga::write_str(s);
-        serial::write_str(s);
-        Ok(())
-    }
 }
 
 #[panic_handler]
