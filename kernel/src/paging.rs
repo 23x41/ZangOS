@@ -25,6 +25,11 @@ const USER: u64 = 0x4;
 const LARGE: u64 = 0x80;
 
 static mut NEXT_FRAME: u64 = FRAME_START;
+// A freed run of frames, kept as a list: the first word of the run is the next
+// run, the second how many frames this one is. Without it a program that forks
+// a hundred times runs the machine out of memory, because nothing ever came
+// back.
+static mut FREE: u64 = 0;
 
 #[derive(Clone, Copy)]
 pub struct Space {
@@ -35,10 +40,15 @@ pub struct Space {
 /// Builds an address space: the kernel mapped straight through, and one window
 /// of real memory for the program.
 pub fn create() -> Option<Space> {
-    let pml4 = frames(1)?;
-    let pdpt = frames(1)?;
-    let pd = frames(1)?;
-    let window = frames(WINDOW_SIZE / PAGE)?;
+    // The three tables sit in one run so the whole space can be given back.
+    let tables = frames(3)?;
+    let pml4 = tables;
+    let pdpt = tables + PAGE;
+    let pd = tables + 2 * PAGE;
+    let Some(window) = frames(WINDOW_SIZE / PAGE) else {
+        release(tables, 3);
+        return None;
+    };
     unsafe {
         // The user bit has to be set at every level of the walk, not only on
         // the page the program touches.
@@ -77,10 +87,54 @@ pub fn physical(space: &Space, address: u64) -> u64 {
     space.window + (address - WINDOW)
 }
 
+/// Gives a run of frames back, to be handed out again.
+fn release(start: u64, count: u64) {
+    unsafe {
+        *(start as *mut u64) = FREE;
+        *((start + 8) as *mut u64) = count;
+        FREE = start;
+    }
+}
+
+/// Gives a whole address space back: its window and its page tables.
+pub fn destroy(space: Space) {
+    release(space.window, WINDOW_SIZE / PAGE);
+    release(space.pml4, 3);
+}
+
+fn zero(start: u64, size: u64) {
+    let mut at = start;
+    while at < start + size {
+        unsafe {
+            core::ptr::write_volatile(at as *mut u64, 0);
+        }
+        at += 8;
+    }
+}
+
 /// Hands out zeroed frames, one 2 MiB window at a time.
 fn frames(count: u64) -> Option<u64> {
     let size = count * PAGE;
     unsafe {
+        // A run that came back is used before fresh memory is taken.
+        let mut link: *mut u64 = core::ptr::addr_of_mut!(FREE);
+        while *link != 0 {
+            let run = *link;
+            let available = *((run + 8) as *const u64);
+            if available >= count {
+                if available == count {
+                    *link = *(run as *const u64);
+                } else {
+                    let rest = run + size;
+                    *(rest as *mut u64) = *(run as *const u64);
+                    *((rest + 8) as *mut u64) = available - count;
+                    *link = rest;
+                }
+                zero(run, size);
+                return Some(run);
+            }
+            link = run as *mut u64;
+        }
         let mut start = NEXT_FRAME;
         if size >= WINDOW_SIZE {
             start = start.div_ceil(WINDOW_SIZE) * WINDOW_SIZE;
@@ -90,11 +144,7 @@ fn frames(count: u64) -> Option<u64> {
             return None;
         }
         NEXT_FRAME = end;
-        let mut at = start;
-        while at < end {
-            core::ptr::write_volatile(at as *mut u64, 0);
-            at += 8;
-        }
+        zero(start, size);
         Some(start)
     }
 }
