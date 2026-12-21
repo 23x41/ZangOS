@@ -1,7 +1,7 @@
 //! The system calls a program can make, with the Linux numbers and the Linux
 //! return convention: the result in rax, and a negative value for an error.
 
-use crate::drivers::disk;
+use crate::drivers::ata::disk;
 use crate::fs;
 
 // The numbers a call comes in as, and the registers its arguments
@@ -85,8 +85,8 @@ pub fn dump_recent() {
 pub fn dispatch(number: u64, context: &mut crate::arch::Context) -> u64 {
     // A stop or an interrupt typed at the terminal, delivered to the program in
     // front of it, whether it was waiting for a key or running.
-    crate::drivers::console::stop_now(context);
-    crate::drivers::console::interrupt_now(context);
+    crate::drivers::tty::console::stop_now(context);
+    crate::drivers::tty::console::interrupt_now(context);
     unsafe {
         core::ptr::write(core::ptr::addr_of_mut!(LAST), number);
     }
@@ -324,7 +324,7 @@ fn poll(fds: *mut u8, count: u64, timeout: i32) -> i64 {
             let mut revents = 0i16;
             if fd >= 0 {
                 if fd <= 2 {
-                    if crate::drivers::console::available() && events & POLLIN != 0 {
+                    if crate::drivers::tty::console::available() && events & POLLIN != 0 {
                         revents |= POLLIN;
                     }
                 } else if let Some(entry) = open_file(fd as usize) {
@@ -435,7 +435,7 @@ fn ioctl(fd: u64, request: u64, argument: *mut u8) -> i64 {
             // far as a line at a time and echoing go: a line editor turns both
             // off and does the editing itself.
             let local = get_word(argument, ICANON_AT);
-            crate::drivers::console::set_mode(local & ICANON != 0, local & ECHO != 0);
+            crate::drivers::tty::console::set_mode(local & ICANON != 0, local & ECHO != 0);
             0
         }
         TIOCGPGRP => {
@@ -489,7 +489,7 @@ fn write(context: &mut crate::arch::Context, fd: u64, buffer: *const u8, count: 
         let byte = unsafe { core::ptr::read_volatile(buffer.add(index)) };
         // The console is the terminal: it carries out what the program asks of
         // it and draws the rest, on the screen and on the serial port.
-        crate::drivers::console::write_byte(byte);
+        crate::drivers::tty::console::write_byte(byte);
     }
     count as i64
 }
@@ -1025,10 +1025,10 @@ fn read(context: &mut crate::arch::Context, fd: u64, buffer: *mut u8, count: usi
     // A program that reads descriptor 0 without having opened anything on it is
     // reading the keyboard, and so is a program that opened the terminal.
     if fd == 0 && !is_open(0) {
-        return crate::drivers::console::read(context, buffer, count);
+        return crate::drivers::tty::console::read(context, buffer, count);
     }
     if is_terminal(fd) {
-        return crate::drivers::console::read(context, buffer, count);
+        return crate::drivers::tty::console::read(context, buffer, count);
     }
     if pipe_of(fd).is_some() {
         return pipe_read(context, fd, buffer, count);

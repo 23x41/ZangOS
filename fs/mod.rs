@@ -2,7 +2,7 @@
 
 pub mod elf;
 
-use crate::drivers::disk;
+use crate::drivers::ata::disk;
 
 const SUPERBLOCK_LBA: u32 = 201;
 /// The directory takes four sectors; the first one holds the magic and the
