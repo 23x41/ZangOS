@@ -76,9 +76,15 @@ const HEAP_START: u64 = 0x80_0000;
 const HEAP_END: u64 = 0xA0_0000;
 static mut HEAP_TOP: u64 = HEAP_START;
 
+/// The last call a program made, so a fault can say what it was doing.
+pub static mut LAST: u64 = u64::MAX;
+
 /// Handles one call. The arguments are the program's registers, in the Linux
 /// order: rdi, rsi, rdx, r10, r8, r9.
 pub fn dispatch(number: u64, context: &mut crate::process::Context) -> u64 {
+    unsafe {
+        core::ptr::write(core::ptr::addr_of_mut!(LAST), number);
+    }
     let first = context.rdi;
     let second = context.rsi;
     let third = context.rdx;
