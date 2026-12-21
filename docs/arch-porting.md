@@ -9,7 +9,12 @@ a hardware port.
 ## What a new architecture has to provide
 
 The names are the interface `kernel/src/arch/mod.rs` re-exports; a port may
-implement them however its machine works.
+implement them however its machine works. `arch/mod.rs` is the one file that
+names an architecture: it picks the folder and re-exports it, and it is the only
+file in the kernel with a `target_arch` condition.
+
+The boot page tables and the `PageTable` type are in `arch/x86_64/paging.rs`,
+because a page table is a shape the instruction set defines.
 
 ### `context` - the saved registers
 
@@ -103,11 +108,13 @@ places a second architecture would have to look at:
 - **`kernel/src/elf.rs`** loads a 64-bit ELF and honours `PT_LOAD` and the
   interpreter segment. That is architecture-neutral, but it assumes 64-bit
   pointers throughout the kernel.
-- **The ATA driver (`kernel/src/disk.rs`), the serial port (`serial.rs`) and the
-  text buffer (`vga.rs`) are device code that speaks port I/O** (and, for the
-  screen, the 0xB8000 text buffer). They are not in `arch/` because they are
-  devices rather than the instruction set, but a machine without port-mapped I/O
-  would have to provide different drivers behind the same functions.
+- **The device drivers in `kernel/src/drivers/`** (the ATA disk, the COM1 serial
+  port and the 0xB8000 text buffer) are the only code outside `arch/` that
+  touches a port, and they reach it through `crate::arch::port`. They are not in
+  `arch/` because a disk and a screen are devices rather than the instruction
+  set, but a machine without port-mapped I/O would have to provide different
+  drivers behind the same functions (`disk::read_sector`, `serial::write_byte`,
+  `vga::write_byte`).
 - **`Context` is `#[repr(C)]` with x86_64's register names.** It is in `arch/`,
   but the generic scheduler stores it, copies it and hands it back, so a port
   has to supply a `Context` that the generic code can copy and that its own

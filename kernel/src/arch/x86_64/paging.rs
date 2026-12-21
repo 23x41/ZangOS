@@ -154,3 +154,17 @@ unsafe fn write(at: u64, value: u64) {
         core::ptr::write_volatile(at as *mut u64, value);
     }
 }
+
+/// One page table: 512 entries of 8 bytes, on a page of its own.
+#[repr(C, align(4096))]
+pub struct PageTable(pub [u64; 512]);
+
+/// The tables the boot code in `boot.s` switches to before any Rust runs. They
+/// map the kernel straight through and the window a program lives in; the
+/// names are the ones the assembly loads.
+#[no_mangle]
+pub static mut PML4: PageTable = PageTable([0; 512]);
+#[no_mangle]
+pub static mut PDPT: PageTable = PageTable([0; 512]);
+#[no_mangle]
+pub static mut PD: PageTable = PageTable([0; 512]);
