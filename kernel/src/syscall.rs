@@ -79,9 +79,8 @@ const CLOSED: OpenFile = OpenFile {
 static mut FDS: [OpenFile; MAX_FDS] = [CLOSED; MAX_FDS];
 
 /// The program's heap: a bump allocator over one 2 MiB page.
-const HEAP_START: u64 = 0x80_0000;
+pub const HEAP_START: u64 = 0x80_0000;
 const HEAP_END: u64 = 0xA0_0000;
-static mut HEAP_TOP: u64 = HEAP_START;
 
 /// The last call a program made, so a fault can say what it was doing.
 pub static mut LAST: u64 = u64::MAX;
@@ -299,8 +298,8 @@ fn reset() {
         for slot in 0..MAX_FDS {
             table.add(slot).write(CLOSED);
         }
-        core::ptr::write(core::ptr::addr_of_mut!(HEAP_TOP), HEAP_START);
-        core::ptr::write(core::ptr::addr_of_mut!(MMAP_TOP), MMAP_START);
+        crate::process::set_heap_top(HEAP_START);
+        crate::process::set_mmap_top(MMAP_START);
     }
     // A program is promised that the memory it asks for is zero. The heap and
     // the mmap region were the old program's, and it wrote in them, so they are
@@ -957,30 +956,27 @@ fn put(stat: &mut [u8], at: usize, value: u64) {
 }
 
 /// Anonymous memory for the program, from a bump region above the heap.
-const MMAP_START: u64 = 0xA0_0000;
+pub const MMAP_START: u64 = 0xA0_0000;
 const MMAP_END: u64 = 0xC0_0000;
-static mut MMAP_TOP: u64 = MMAP_START;
 
 fn mmap(length: usize) -> i64 {
     unsafe {
         let rounded = (length as u64).div_ceil(4096) * 4096;
-        let start = MMAP_TOP;
+        let start = crate::process::mmap_top();
         if start + rounded > MMAP_END {
             return ENOMEM;
         }
-        MMAP_TOP = start + rounded;
+        crate::process::set_mmap_top(start + rounded);
         start as i64
     }
 }
 
 fn brk(address: u64) -> u64 {
-    unsafe {
-        if address != 0 {
-            if !(HEAP_START..=HEAP_END).contains(&address) {
-                return ENOMEM as u64;
-            }
-            HEAP_TOP = address;
+    if address != 0 {
+        if !(HEAP_START..=HEAP_END).contains(&address) {
+            return ENOMEM as u64;
         }
-        HEAP_TOP
+        crate::process::set_heap_top(address);
     }
+    crate::process::heap_top()
 }

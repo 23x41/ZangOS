@@ -66,6 +66,11 @@ struct Process {
     status_at: u64,
     space: Space,
     context: Context,
+    /// Where this process's heap and mapped memory are up to. They belong to a
+    /// process, not to the machine: a program that grows its heap must not move
+    /// another program's.
+    heap_top: u64,
+    mmap_top: u64,
 }
 
 const EMPTY: Process = Process {
@@ -79,6 +84,8 @@ const EMPTY: Process = Process {
     status_at: 0,
     space: Space { pml4: 0, window: 0 },
     context: NO_CONTEXT,
+    heap_top: crate::syscall::HEAP_START,
+    mmap_top: crate::syscall::MMAP_START,
 };
 
 const MAX: usize = 4;
@@ -118,6 +125,8 @@ pub fn start(space: Space) {
             pid: 1,
             parent: 0,
             space,
+            heap_top: crate::syscall::HEAP_START,
+            mmap_top: crate::syscall::MMAP_START,
             ..EMPTY
         });
         CURRENT = 0;
@@ -127,6 +136,28 @@ pub fn start(space: Space) {
 
 pub fn current() -> u64 {
     unsafe { (*entry(running())).pid }
+}
+
+/// Where the running process's heap is up to.
+pub fn heap_top() -> u64 {
+    unsafe { (*entry(running())).heap_top }
+}
+
+pub fn set_heap_top(at: u64) {
+    unsafe {
+        (*entry(running())).heap_top = at;
+    }
+}
+
+/// Where the running process's mapped memory is up to.
+pub fn mmap_top() -> u64 {
+    unsafe { (*entry(running())).mmap_top }
+}
+
+pub fn set_mmap_top(at: u64) {
+    unsafe {
+        (*entry(running())).mmap_top = at;
+    }
 }
 
 /// Copies a process: a new address space with the same memory in it, and the
@@ -155,6 +186,8 @@ pub fn fork(context: &Context) -> Result<u64, ()> {
             parent: parent.pid,
             space,
             context: child_context,
+            heap_top: parent.heap_top,
+            mmap_top: parent.mmap_top,
             ..EMPTY
         });
         NEXT_PID += 1;
