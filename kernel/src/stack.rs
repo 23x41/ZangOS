@@ -12,6 +12,9 @@ use crate::paging::{self, Space};
 /// the range a program owns.
 pub const TOP: u64 = 0x7F_F000;
 
+/// The most arguments a program is started with.
+const MAX_ARGS: usize = 8;
+
 const AT_NULL: u64 = 0;
 const AT_PHDR: u64 = 3;
 const AT_PHENT: u64 = 4;
@@ -39,13 +42,21 @@ pub struct Start<'a> {
 /// Builds the stack and returns the stack pointer to start the program with.
 /// With a space, the memory is reached through the kernel's own mapping of it;
 /// without one, the machine is already running in the program's space.
-pub fn build(space: Option<&Space>, start: &Start<'_>) -> u64 {
+pub fn build(space: Option<&Space>, start: &Start<'_>, args: &[&str]) -> u64 {
     let mut at = TOP;
-    let name = start.name.as_bytes();
-    at -= name.len() as u64 + 1;
-    let name_at = at;
-    write_bytes(space, name_at, name);
-    write_bytes(space, name_at + name.len() as u64, &[0]);
+    // The strings go on first, from the top down, so the pointers can be
+    // written after them.
+    let mut argv = [0u64; MAX_ARGS];
+    let mut count = args.len().min(MAX_ARGS);
+    if count == 0 {
+        argv[0] = put(space, &mut at, start.name);
+        count = 1;
+    } else {
+        for index in (0..count).rev() {
+            argv[index] = put(space, &mut at, args[index]);
+        }
+    }
+    let name_at = argv[0];
 
     // A program is promised some random bytes; a fixed pattern is enough for
     // now, and it is a real address it can read.
@@ -76,15 +87,17 @@ pub fn build(space: Option<&Space>, start: &Start<'_>) -> u64 {
         (AT_NULL, 0),
     ];
 
-    // argc, argv[0], a null, an empty environment, then the pairs.
-    let words = 1 + 1 + 1 + 1 + aux.len() * 2;
+    // argc, argv, a null, an empty environment, then the pairs.
+    let words = 1 + count + 1 + 1 + aux.len() * 2;
     at -= (words as u64) * 8;
     at &= !15;
     let mut cursor = at;
-    write_u64(space, cursor, 1); // argc
+    write_u64(space, cursor, count as u64); // argc
     cursor += 8;
-    write_u64(space, cursor, name_at); // argv[0]
-    cursor += 8;
+    for pointer in argv.iter().take(count) {
+        write_u64(space, cursor, *pointer);
+        cursor += 8;
+    }
     write_u64(space, cursor, 0); // end of argv
     cursor += 8;
     write_u64(space, cursor, 0); // end of envp
@@ -96,6 +109,15 @@ pub fn build(space: Option<&Space>, start: &Start<'_>) -> u64 {
         cursor += 8;
     }
     at
+}
+
+/// Writes one string at the top of the stack and returns where it landed.
+fn put(space: Option<&Space>, at: &mut u64, text: &str) -> u64 {
+    let bytes = text.as_bytes();
+    *at -= bytes.len() as u64 + 1;
+    write_bytes(space, *at, bytes);
+    write_bytes(space, *at + bytes.len() as u64, &[0]);
+    *at
 }
 
 fn target(space: Option<&Space>, address: u64) -> u64 {

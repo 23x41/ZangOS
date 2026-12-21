@@ -155,6 +155,7 @@ fn execve(path: *const u8, length: usize) -> u64 {
                     phnum: loaded.phnum,
                     name,
                 },
+                &[],
             );
             crate::usermode::enter_at(loaded.entry, stack)
         }

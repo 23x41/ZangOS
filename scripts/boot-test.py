@@ -153,6 +153,24 @@ SESSIONS = [
         ],
     },
     {
+        "name": "applet",
+        "wait": ["TICKS: 200"],
+        "keys": [("o", "ELF: loaded /busybox")],
+        "expect": [
+            "hello from a busybox applet",
+            "SYSCALL: exit",
+        ],
+    },
+    {
+        "name": "applets",
+        "wait": ["TICKS: 200"],
+        "keys": [("x", "ELF: loaded /busybox")],
+        "expect": [
+            "readme.txt",
+            "SYSCALL: exit",
+        ],
+    },
+    {
         "name": "fault",
         "keys": [("f", "KEY: f")],
         "expect": ["FAULT: breakpoint (vector 3"],
