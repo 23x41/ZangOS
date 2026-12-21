@@ -126,7 +126,13 @@ pub fn mount() -> Result<usize, &'static str> {
 
 /// Finds an entry by path, walking one directory at a time.
 pub fn resolve(path: &str) -> Option<usize> {
-    let mut parent = ROOT;
+    resolve_in(path, ROOT)
+}
+
+/// Resolves a path as if it started in the directory `start`, which is what a
+/// program's working directory means.
+pub fn resolve_in(path: &str, start: u32) -> Option<usize> {
+    let mut parent = start;
     let mut found = None;
     for part in path.split('/') {
         if part.is_empty() || part == "." {
@@ -147,7 +153,13 @@ pub fn resolve(path: &str) -> Option<usize> {
         parent = index as u32;
         found = Some(index);
     }
-    Some(found.unwrap_or(ROOT_INDEX))
+    // A path with no parts in it - "." or "" - is the directory it started in,
+    // which is what a program means when it opens its own working directory.
+    Some(found.unwrap_or(if parent == ROOT {
+        ROOT_INDEX
+    } else {
+        parent as usize
+    }))
 }
 
 /// Finds a name in one directory.
@@ -200,6 +212,39 @@ pub fn path(index: usize) -> &'static str {
         written += take;
     }
     core::str::from_utf8(&buffer[..written]).unwrap_or("?")
+}
+
+/// Writes the path of an entry, from the top, and returns how long it is.
+pub fn path_of(index: usize, buffer: &mut [u8]) -> Option<usize> {
+    let mut names: [&str; 8] = [""; 8];
+    let mut depth = 0;
+    let mut at = index;
+    loop {
+        let file = get(at)?;
+        if depth == names.len() {
+            return None;
+        }
+        names[depth] = file.name();
+        depth += 1;
+        if file.parent == ROOT {
+            break;
+        }
+        at = file.parent as usize;
+    }
+    let mut written = 0;
+    if depth == 0 {
+        buffer[0] = b'/';
+        written = 1;
+    }
+    for step in (0..depth).rev() {
+        buffer[written] = b'/';
+        written += 1;
+        let name = names[step].as_bytes();
+        let take = name.len().min(buffer.len() - written);
+        buffer[written..written + take].copy_from_slice(&name[..take]);
+        written += take;
+    }
+    Some(written)
 }
 
 /// How many entries the directory holds, all directories together.

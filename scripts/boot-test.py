@@ -341,6 +341,47 @@ SESSIONS = [
         ],
     },
     {
+        # What the shell cannot do yet: a directory change, a redirection into a
+        # file, and a program that reads a file through a pipe.
+        "name": "probe-shell",
+        "wait": ["TICKS: 200"],
+        "keys": [("q", "ELF: loaded /busybox")],
+        "type": [
+            "c", "d", "spc", "slash", "d", "o", "c", "s", "ret",
+            "p", "w", "d", "ret",
+            "e", "c", "h", "o", "spc", "h", "i", "spc",
+            "shift-period", "shift-period", "spc", "slash", "o", "u", "t", "dot",
+            "t", "x", "t", "ret",
+            "c", "a", "t", "spc", "slash", "o", "u", "t", "dot", "t", "x", "t", "ret",
+        ],
+        "expect": [],
+        "absent": [],
+    },
+    {
+        # A directory the shell can change into: cd, pwd from there, a relative
+        # listing, and a relative open of a file in it.
+        "name": "cwd",
+        "wait": ["TICKS: 200"],
+        "keys": [("q", "ELF: loaded /busybox")],
+        "type": [
+            "c", "d", "spc", "slash", "d", "o", "c", "s", "ret",
+            "p", "w", "d", "ret",
+            "l", "s", "ret",
+            "c", "a", "t", "spc", "r", "e", "a", "d", "m", "e", "dot",
+            "t", "x", "t", "ret",
+        ],
+        "expect": [
+            "/docs",
+            "readme.txt",
+            "docs/readme.txt: a file in a directory",
+        ],
+        "absent": [
+            "unknown number",
+            "can't cd",
+            "No such file",
+        ],
+    },
+    {
         "name": "fault",
         "keys": [("f", "KEY: f")],
         "expect": ["FAULT: breakpoint (vector 3"],
