@@ -8,28 +8,19 @@
 #![no_std]
 #![no_main]
 
-use core::arch::{asm, global_asm};
+use crate::arch::{gdt, interrupts, keyboard, paging, pic, timer, usermode};
 use core::panic::PanicInfo;
 
+mod arch;
 mod console;
 mod disk;
 mod elf;
 mod fs;
-mod gdt;
-mod interrupts;
-mod keyboard;
-mod paging;
-mod pic;
-mod port;
 mod process;
 mod serial;
 mod stack;
 mod syscall;
-mod timer;
-mod usermode;
 mod vga;
-
-global_asm!(include_str!("boot.s"), options(att_syntax));
 
 #[repr(C, align(4096))]
 pub struct PageTable(pub [u64; 512]);
@@ -120,11 +111,11 @@ pub extern "C" fn kmain() -> ! {
     print_line(&format_args!("GDT: own table loaded, TSS in place"));
     serial::write_str("ZANGOS-READY\n");
 
-    unsafe { asm!("sti", options(nomem, nostack)) };
+    crate::arch::interrupts::enable();
 
     let mut reported = 0;
     loop {
-        unsafe { asm!("hlt", options(nomem, nostack)) };
+        crate::arch::interrupts::halt();
 
         while let Some(scancode) = keyboard::pop() {
             if scancode & 0x80 != 0 {
@@ -135,7 +126,7 @@ pub extern "C" fn kmain() -> ! {
             print_line(&format_args!("KEY: {} (scancode 0x{:02x})", name, scancode));
             if name.is(b'f') {
                 // Deliberate fault, so the fault path is proven, not assumed.
-                unsafe { asm!("int3", options(nomem, nostack)) };
+                crate::arch::interrupts::breakpoint();
             }
             if name.is(b'u') {
                 print_line(&format_args!("USER: entering ring 3"));
@@ -281,9 +272,7 @@ fn run_builtin() -> ! {
 }
 
 fn halt() -> ! {
-    loop {
-        unsafe { asm!("cli", "hlt", options(nomem, nostack)) };
-    }
+    crate::arch::interrupts::stop()
 }
 
 /// One line to the screen and to the serial port at the same time, so what a

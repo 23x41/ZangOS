@@ -90,6 +90,34 @@ pub struct Frame {
     pub ss: u64,
 }
 
+/// Lets the processor take interrupts.
+pub fn enable() {
+    unsafe { asm!("sti", options(nomem, nostack)) };
+}
+
+/// Stops the processor until the next interrupt arrives.
+pub fn halt() {
+    unsafe { asm!("hlt", options(nomem, nostack)) };
+}
+
+/// Stops the processor until the next interrupt arrives, with interrupts on.
+pub fn wait_for_interrupt() {
+    unsafe { asm!("sti", "hlt", "cli", options(nomem, nostack)) };
+}
+
+/// Stops the machine: no interrupts, no work, nothing to return to.
+pub fn stop() -> ! {
+    loop {
+        unsafe { asm!("cli", "hlt", options(nomem, nostack)) };
+    }
+}
+
+/// Breaks into the fault handler on purpose, which the boot test uses to show
+/// what a fault reports.
+pub fn breakpoint() {
+    unsafe { asm!("int3", options(nomem, nostack)) };
+}
+
 pub fn init() {
     unsafe {
         let table = &mut *core::ptr::addr_of_mut!(TABLE);
@@ -226,7 +254,7 @@ mod stubs {
 #[no_mangle]
 pub extern "C" fn syscall_dispatch(frame: &Frame) {
     match frame.rax {
-        crate::usermode::SYS_WRITE => {
+        crate::arch::usermode::SYS_WRITE => {
             let buffer = frame.rsi as *const u8;
             for index in 0..frame.rdx as usize {
                 let byte = unsafe { core::ptr::read_volatile(buffer.add(index)) };
@@ -234,7 +262,7 @@ pub extern "C" fn syscall_dispatch(frame: &Frame) {
                 crate::vga::write_byte(byte);
             }
         }
-        crate::usermode::SYS_EXIT => {
+        crate::arch::usermode::SYS_EXIT => {
             crate::print_line(&format_args!("SYSCALL: exit({}) from ring 3", frame.rdi));
             loop {
                 unsafe {
@@ -257,19 +285,19 @@ pub extern "C" fn syscall_dispatch(frame: &Frame) {
 #[no_mangle]
 pub extern "C" fn irq_dispatch(vector: u64, frame: &mut Frame) {
     match vector {
-        32 => crate::timer::tick(),
+        32 => crate::arch::timer::tick(),
         33 => {
-            let scancode = unsafe { crate::port::inb(0x60) };
-            crate::keyboard::push(scancode);
+            let scancode = unsafe { crate::arch::port::inb(0x60) };
+            crate::arch::keyboard::push(scancode);
         }
         _ => {}
     }
-    crate::pic::acknowledge(vector);
+    crate::arch::pic::acknowledge(vector);
     // A timer tick that caught a program in ring 3 is where the machine gets
     // handed to the next process: that is what makes a program that never
     // yields give up the machine anyway.
     if vector == 32 && frame.cs & 3 == 3 {
-        let context = crate::process::Context {
+        let context = crate::arch::Context {
             rax: frame.rax,
             rbx: frame.rbx,
             rcx: frame.rcx,
@@ -290,8 +318,8 @@ pub extern "C" fn irq_dispatch(vector: u64, frame: &mut Frame) {
             rflags: frame.rflags,
         };
         if let Some((space, next)) = crate::process::preempt(context) {
-            crate::paging::enter(&space);
-            crate::usermode::resume(&next);
+            crate::arch::paging::enter(&space);
+            crate::arch::usermode::resume(&next);
         }
     }
 }

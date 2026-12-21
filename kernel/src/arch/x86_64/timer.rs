@@ -1,6 +1,6 @@
 //! The programmable interval timer, ticking 100 times a second.
 
-use crate::port::outb;
+use crate::arch::port::outb;
 use core::sync::atomic::{AtomicU64, Ordering};
 
 const CHANNEL_0: u16 = 0x40;
