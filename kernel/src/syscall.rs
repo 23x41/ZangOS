@@ -340,16 +340,13 @@ pub fn dump_fds() {
     }
 }
 
-/// A new program starts with no open files and an empty heap.
+/// A new program starts with an empty heap and no memory it asked for. Its
+/// open files stay open across the exec, the way they do on Linux: a shell that
+/// opens a file and puts it on descriptor 1 before running a command expects
+/// the command to write into that file, not into the terminal.
 fn reset() {
-    unsafe {
-        let table = crate::process::fds();
-        for slot in 0..MAX_FDS {
-            table.add(slot).write(CLOSED);
-        }
-        crate::process::set_heap_top(HEAP_START);
-        crate::process::set_mmap_top(MMAP_START);
-    }
+    crate::process::set_heap_top(HEAP_START);
+    crate::process::set_mmap_top(MMAP_START);
     // A program is promised that the memory it asks for is zero. The heap and
     // the mmap region were the old program's, and it wrote in them, so they are
     // cleared before the new program can ask.

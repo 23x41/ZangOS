@@ -97,7 +97,7 @@ pub extern "C" fn kmain() -> ! {
                         text.trim_end()
                     )),
                     Err("the file is not text") => print_line(&format_args!(
-                        "FS: {} {} bytes, a program",
+                        "FS: {} {} bytes, not text",
                         fs::path(index),
                         file.size
                     )),
