@@ -220,6 +220,9 @@ SESSIONS = [
             "r", "e", "a", "d", "m", "e", "dot", "t", "x", "t", "ret",
             "e", "c", "h", "o", "spc", "h", "i", "ret",
             "l", "s", "spc", "slash", "ret",
+            # A pipeline: the shell makes a pipe, gives one end to each program.
+            "l", "s", "spc", "slash", "d", "o", "c", "s", "spc",
+            "shift-backslash", "spc", "c", "a", "t", "ret",
         ],
         # Typed slowly, so a race with the editor's own query cannot be what
         # decides whether the command forms.
@@ -228,6 +231,9 @@ SESSIONS = [
             "readme.txt",
             "docs/readme.txt: a file in a directory",
             "hi",
+            # The pipeline's two programs, one writing into the pipe and one
+            # reading out of it.
+            "ls: /docs",
         ],
         # Four commands in one session, typed at the keyboard, with the shell
         # asking for the terminal and for what is readable before each read.
@@ -236,6 +242,7 @@ SESSIONS = [
         "absent": [
             "not found",
             "can't open",
+            "can't create pipe",
             "can't access tty",
             "Function not implemented",
             "unknown number",
