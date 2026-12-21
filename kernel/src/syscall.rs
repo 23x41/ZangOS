@@ -693,7 +693,11 @@ fn open(path: *const u8) -> i64 {
     let Some(index) = fs::resolve(name) else {
         return ENOENT;
     };
-    for slot in 0..MAX_FDS {
+    // Descriptors 0, 1 and 2 belong to the terminal and are never handed out
+    // for a file: a program that opened a file on 0 would take the keyboard
+    // away from itself, and the shell that read it next would see the end of
+    // that file instead of the next command.
+    for slot in 3..MAX_FDS {
         unsafe {
             let table = core::ptr::addr_of_mut!(FDS) as *mut OpenFile;
             let entry = table.add(slot);
