@@ -7,6 +7,8 @@ use crate::fs;
 pub const SYS_READ: u64 = 0;
 pub const SYS_WRITE: u64 = 1;
 pub const SYS_POLL: u64 = 7;
+pub const SYS_PIPE: u64 = 22;
+pub const SYS_PIPE2: u64 = 293;
 pub const SYS_NANOSLEEP: u64 = 35;
 pub const SYS_OPEN: u64 = 2;
 pub const SYS_CLOSE: u64 = 3;
@@ -69,6 +71,10 @@ pub struct OpenFile {
     pub file: usize,
     pub offset: usize,
     pub open: bool,
+    /// Which pipe this descriptor is an end of, when it is one.
+    pub pipe: usize,
+    /// Whether it is the end a program writes into.
+    pub writing: bool,
 }
 
 /// The file number a descriptor that is the terminal carries: it is not a file
@@ -79,6 +85,8 @@ pub const CLOSED: OpenFile = OpenFile {
     file: 0,
     offset: 0,
     open: false,
+    pipe: usize::MAX,
+    writing: false,
 };
 
 /// The program's heap: a bump allocator over one 2 MiB page.
@@ -129,12 +137,12 @@ pub fn dispatch(number: u64, context: &mut crate::process::Context) -> u64 {
     let third = context.rdx;
     let fourth = context.r10;
     match number {
-        SYS_WRITE => write(first, second as *const u8, third as usize) as u64,
+        SYS_WRITE => write(context, first, second as *const u8, third as usize) as u64,
         SYS_READ => read(context, first, second as *mut u8, third as usize) as u64,
         SYS_OPEN => open(first as *const u8) as u64,
         SYS_OPENAT => open(second as *const u8) as u64,
-        SYS_SENDFILE => sendfile(first, second, fourth as usize) as u64,
-        SYS_WRITEV => writev(first, second as *const u8, third as usize) as u64,
+        SYS_SENDFILE => sendfile(context, first, second, fourth as usize) as u64,
+        SYS_WRITEV => writev(context, first, second as *const u8, third as usize) as u64,
         SYS_FCNTL => fcntl(first, second, third) as u64,
         SYS_GETPPID => 1,
         // One process group, the one this process is in. A shell that believes
@@ -169,6 +177,7 @@ pub fn dispatch(number: u64, context: &mut crate::process::Context) -> u64 {
         SYS_CLOCK_GETTIME => clock_gettime(second as *mut u8),
         SYS_GETDENTS64 => getdents64(first, second as *mut u8, third as usize) as u64,
         SYS_POLL => poll(first as *mut u8, second, third as i32) as u64,
+        SYS_PIPE | SYS_PIPE2 => pipe(first as *mut u8) as u64,
         SYS_NANOSLEEP => nanosleep(first as *const u8) as u64,
         SYS_EXECVE => execve(first as *const u8, c_string(first as *const u8).1, second),
         SYS_WAIT4 => {
@@ -481,7 +490,10 @@ fn get_word(at: *const u8, offset: usize) -> u32 {
     u32::from_le_bytes(bytes)
 }
 
-fn write(fd: u64, buffer: *const u8, count: usize) -> i64 {
+fn write(context: &mut crate::process::Context, fd: u64, buffer: *const u8, count: usize) -> i64 {
+    if pipe_of(fd).is_some() {
+        return pipe_write(context, fd, buffer, count);
+    }
     if fd != 1 && fd != 2 && !is_terminal(fd) {
         return write_file(fd, buffer, count);
     }
@@ -697,13 +709,13 @@ fn c_string(at: *const u8) -> (&'static [u8], usize) {
 
 /// Writes several pieces of memory in one call, which is how an applet
 /// prints a line made of parts.
-fn writev(fd: u64, vectors: *const u8, count: usize) -> i64 {
+fn writev(context: &mut crate::process::Context, fd: u64, vectors: *const u8, count: usize) -> i64 {
     let mut total = 0i64;
     for index in 0..count.min(8) {
         let base = unsafe { core::ptr::read_unaligned(vectors.add(index * 16) as *const u64) };
         let length = unsafe { core::ptr::read_unaligned(vectors.add(index * 16 + 8) as *const u64) }
             as usize;
-        let wrote = write(fd, base as *const u8, length);
+        let wrote = write(context, fd, base as *const u8, length);
         if wrote < 0 {
             return wrote;
         }
@@ -713,7 +725,7 @@ fn writev(fd: u64, vectors: *const u8, count: usize) -> i64 {
 }
 
 /// Copies from one open file to another, which is how `cat` writes what it read.
-fn sendfile(out_fd: u64, in_fd: u64, count: usize) -> i64 {
+fn sendfile(context: &mut crate::process::Context, out_fd: u64, in_fd: u64, count: usize) -> i64 {
     let mut buffer = [0u8; 512];
     let mut total = 0usize;
     while total < count {
@@ -722,7 +734,7 @@ fn sendfile(out_fd: u64, in_fd: u64, count: usize) -> i64 {
         if got <= 0 {
             break;
         }
-        let wrote = write(out_fd, buffer.as_ptr(), got as usize);
+        let wrote = write(context, out_fd, buffer.as_ptr(), got as usize);
         if wrote <= 0 {
             break;
         }
@@ -758,6 +770,8 @@ fn open(path: *const u8) -> i64 {
                     file: index,
                     offset: 0,
                     open: true,
+                    pipe: usize::MAX,
+                    writing: false,
                 });
                 return slot as i64;
             }
@@ -795,6 +809,9 @@ fn read(context: &mut crate::process::Context, fd: u64, buffer: *mut u8, count: 
     }
     if is_terminal(fd) {
         return crate::console::read(context, buffer, count);
+    }
+    if pipe_of(fd).is_some() {
+        return pipe_read(context, fd, buffer, count);
     }
     read_file(fd, buffer, count)
 }
@@ -877,6 +894,20 @@ fn close(fd: u64) -> i64 {
             return EBADF;
         }
         entry.open = false;
+        // A closed end of a pipe is gone: a reader that was waiting for data
+        // learns there is no more, and a writer with nobody to read is told so.
+        if entry.pipe != usize::MAX {
+            let pipe = &mut *pipes().add(entry.pipe);
+            if entry.writing {
+                pipe.writers = pipe.writers.saturating_sub(1);
+            } else {
+                pipe.readers = pipe.readers.saturating_sub(1);
+            }
+            if pipe.readers == 0 && pipe.writers == 0 {
+                pipe.used = false;
+            }
+            crate::process::wake_waiters();
+        }
         0
     }
 }
@@ -943,6 +974,165 @@ fn lseek(fd: u64, offset: i64, whence: u64) -> u64 {
 }
 
 /// Copies one descriptor onto another.
+/// Pipes. A pipe is a buffer between two programs, and both ends of it wait:
+/// a reader with nothing to read waits for a writer, and a writer with no room
+/// waits for a reader. That waiting is why a pipeline needs the scheduler and
+/// not just a buffer.
+const PIPE_COUNT: usize = 8;
+const PIPE_SIZE: usize = 4096;
+
+struct Pipe {
+    used: bool,
+    buffer: [u8; PIPE_SIZE],
+    head: usize,
+    tail: usize,
+    readers: usize,
+    writers: usize,
+}
+
+const FREE_PIPE: Pipe = Pipe {
+    used: false,
+    buffer: [0; PIPE_SIZE],
+    head: 0,
+    tail: 0,
+    readers: 0,
+    writers: 0,
+};
+
+static mut PIPES: [Pipe; PIPE_COUNT] = [FREE_PIPE; PIPE_COUNT];
+
+fn pipes() -> *mut Pipe {
+    core::ptr::addr_of_mut!(PIPES) as *mut Pipe
+}
+
+/// Makes a pipe and puts the two ends in the program's table: the reader first,
+/// then the writer, the way every system hands them back.
+fn pipe(fds: *mut u8) -> i64 {
+    let at = pipes();
+    let mut which = usize::MAX;
+    for index in 0..PIPE_COUNT {
+        let pipe = unsafe { &mut *at.add(index) };
+        if !pipe.used {
+            *pipe = FREE_PIPE;
+            pipe.used = true;
+            which = index;
+            break;
+        }
+    }
+    if which == usize::MAX {
+        return EBADF;
+    }
+    let table = crate::process::fds();
+    let mut ends = [usize::MAX; 2];
+    for slot in 3..MAX_FDS {
+        let entry = unsafe { &mut *table.add(slot) };
+        if !entry.open {
+            if ends[0] == usize::MAX {
+                ends[0] = slot;
+            } else {
+                ends[1] = slot;
+                break;
+            }
+        }
+    }
+    if ends[1] == usize::MAX {
+        unsafe { (*at.add(which)).used = false };
+        return EBADF;
+    }
+    for (index, slot) in ends.iter().enumerate() {
+        let writing = index == 1;
+        unsafe {
+            table.add(*slot).write(OpenFile {
+                file: usize::MAX,
+                offset: 0,
+                open: true,
+                pipe: which,
+                writing,
+            });
+            let pipe = &mut *at.add(which);
+            if writing {
+                pipe.writers += 1;
+            } else {
+                pipe.readers += 1;
+            }
+        }
+        put_bytes(fds, index * 4, &(*slot as u32).to_le_bytes());
+    }
+    0
+}
+
+/// The pipe a descriptor is an end of, if it is one.
+fn pipe_of(fd: u64) -> Option<(usize, bool)> {
+    let slot = fd as usize;
+    if slot >= MAX_FDS {
+        return None;
+    }
+    let table = crate::process::fds() as *const OpenFile;
+    let entry = unsafe { *table.add(slot) };
+    if !entry.open || entry.pipe == usize::MAX {
+        return None;
+    }
+    Some((entry.pipe, entry.writing))
+}
+
+fn pipe_read(context: &mut crate::process::Context, fd: u64, buffer: *mut u8, count: usize) -> i64 {
+    let Some((which, _)) = pipe_of(fd) else {
+        return EBADF;
+    };
+    let at = pipes();
+    loop {
+        let pipe = unsafe { &mut *at.add(which) };
+        if pipe.head != pipe.tail {
+            let mut copied = 0;
+            while copied < count && pipe.head != pipe.tail {
+                let byte = pipe.buffer[pipe.tail];
+                unsafe { core::ptr::write_volatile(buffer.add(copied), byte) };
+                pipe.tail = (pipe.tail + 1) % PIPE_SIZE;
+                copied += 1;
+            }
+            crate::process::wake_waiters();
+            return copied as i64;
+        }
+        // Nothing in it and nobody left to write: the end of the data.
+        if pipe.writers == 0 {
+            return 0;
+        }
+        // The call starts again when this process is woken.
+        context.rip -= 2;
+        crate::process::block(context)
+    }
+}
+
+fn pipe_write(
+    context: &mut crate::process::Context,
+    fd: u64,
+    buffer: *const u8,
+    count: usize,
+) -> i64 {
+    let Some((which, _)) = pipe_of(fd) else {
+        return EBADF;
+    };
+    let at = pipes();
+    let pipe = unsafe { &mut *at.add(which) };
+    if pipe.readers == 0 {
+        return EBADF;
+    }
+    let mut written = 0;
+    while written < count && (pipe.head + 1) % PIPE_SIZE != pipe.tail {
+        let byte = unsafe { core::ptr::read_volatile(buffer.add(written)) };
+        pipe.buffer[pipe.head] = byte;
+        pipe.head = (pipe.head + 1) % PIPE_SIZE;
+        written += 1;
+    }
+    crate::process::wake_waiters();
+    if written < count {
+        // No room: let the reader run, and come back to this call when there is.
+        context.rip -= 2;
+        crate::process::block(context)
+    }
+    written as i64
+}
+
 /// The descriptor calls a shell makes around a command: it asks for a copy of a
 /// descriptor to save it, and puts it back afterwards. Answering zero to every
 /// request handed back descriptor 0 as if it were a copy.
