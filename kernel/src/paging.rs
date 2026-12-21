@@ -16,7 +16,7 @@ const PAGE: u64 = 4096;
 // a window never lands inside the 4-12 MiB range a program occupies: the kernel
 // can still reach a window's memory by its physical address, which is what the
 // loader copies through.
-const FRAME_START: u64 = 0x00C0_0000; // 12 MiB: the kernel ends well below this
+const FRAME_START: u64 = 0x0180_0000; // 24 MiB: above the kernel and its stack
 const FRAME_END: u64 = 0x0400_0000; // 64 MiB
 
 const PRESENT: u64 = 0x1;
