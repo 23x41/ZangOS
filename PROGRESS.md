@@ -3,6 +3,24 @@
 Each entry says what was proven and the command that proves it. Anything not listed here does not
 work yet.
 
+## 2026-12-21 — M4b, directories
+
+The filesystem has directories, and a path walks through them.
+
+- A directory entry grows to 32 bytes: name, first sector, size, the directory it lives in
+  (`0xFFFFFFFF` is the top) and its kind. The image builder writes a `/docs` directory holding
+  `readme.txt`.
+- `resolve` splits a path on `/` and walks one directory at a time, so `open("/docs/readme.txt")`
+  finds a file that is not at the top. A name that is not in a directory is not found, rather than
+  being looked for elsewhere.
+- The kernel's own listing prints full paths and marks a directory as one.
+
+Proven by: `./x test` (the `dirs` session types `d`; `/dirs` opens `/docs/readme.txt` by path,
+prints what it read, and checks that `/docs/nothing.txt` is refused).
+
+Not built yet: creating a directory or a file at run time, removing entries, and reading a
+directory as a list from a program (`getdents`).
+
 ## 2026-12-21 — M3c, the timer takes the machine back
 
 A program that never waits and never exits still gives up the machine.

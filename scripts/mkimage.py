@@ -20,42 +20,63 @@ PT_LOAD = 1
 FS_LBA = 201
 FS_MAGIC = b"ZFS1"
 NAME = 16
-ENTRY = 28  # name, first sector, size, parent directory
+ENTRY = 32  # name, first sector, size, parent directory, kind
+ROOT = 0xFFFFFFFF  # the parent of everything at the top
+KIND_FILE = 0
+KIND_DIRECTORY = 1
 FILES = [
     ("hello.txt", b"hello from ZangOS\n"),
     ("motd.txt", b"ZangOS 0.1 - read from the disk, not baked into the kernel\n"),
     ("scratch.txt", b""),
 ]
+# A directory and a file inside it, so a path with a directory in it resolves.
+DIRECTORIES = [
+    ("docs", ROOT, [("readme.txt", b"docs/readme.txt: a file in a directory\n")]),
+]
 
 
-def add_filesystem(image: bytearray) -> None:
+def add_filesystem(image: bytearray) -> int:
     """Appends the superblock and the file data at FS_LBA."""
     needed = FS_LBA * SECTOR
     if len(image) > needed:
         raise SystemExit(f"the kernel is {len(image)} bytes, the filesystem starts at {needed}")
     image.extend(b"\0" * (needed - len(image)))
 
+    # One flat table, with each entry pointing at the directory it lives in.
+    entries = [(name, contents, ROOT, KIND_FILE) for name, contents in FILES]
+    for name, parent, children in DIRECTORIES:
+        entries.append((name, b"", parent, KIND_DIRECTORY))
+        here = len(entries) - 1
+        for child, contents in children:
+            entries.append((child, contents, here, KIND_FILE))
+    if 8 + len(entries) * ENTRY > SECTOR:
+        raise SystemExit(f"{len(entries)} entries do not fit in the directory sector")
+
     directory = bytearray(SECTOR)
     directory[0:4] = FS_MAGIC
-    directory[4:8] = len(FILES).to_bytes(4, "little")
+    directory[4:8] = len(entries).to_bytes(4, "little")
     data_lba = FS_LBA + 1
-    for index, (name, contents) in enumerate(FILES):
+    for index, (name, contents, parent, kind) in enumerate(entries):
         base = 8 + index * ENTRY
         encoded = name.encode()
         if len(encoded) >= NAME:
             raise SystemExit(f"{name}: the name does not fit in {NAME} bytes")
         directory[base : base + len(encoded)] = encoded
-        directory[base + NAME : base + NAME + 4] = data_lba.to_bytes(4, "little")
+        if kind == KIND_FILE:
+            directory[base + NAME : base + NAME + 4] = data_lba.to_bytes(4, "little")
+            data_lba += max(1, -(-len(contents) // SECTOR))
         directory[base + NAME + 4 : base + NAME + 8] = len(contents).to_bytes(4, "little")
-        # 0 means the root directory; a directory entry has its own index here.
-        directory[base + NAME + 8 : base + NAME + 12] = (0).to_bytes(4, "little")
-        data_lba += max(1, -(-len(contents) // SECTOR))
+        directory[base + NAME + 8 : base + NAME + 12] = parent.to_bytes(4, "little")
+        directory[base + NAME + 12 : base + NAME + 16] = kind.to_bytes(4, "little")
 
     image.extend(directory)
-    for name, contents in FILES:
+    for name, contents, _parent, kind in entries:
+        if kind != KIND_FILE:
+            continue
         image.extend(contents)
         sectors = max(1, -(-len(contents) // SECTOR))
         image.extend(b"\0" * (sectors * SECTOR - len(contents)))
+    return len(entries)
 
 
 def main() -> int:
@@ -116,10 +137,10 @@ def main() -> int:
     # has to hold the boot sector plus those sectors.
     total = (SECTORS + 1) * SECTOR
     image.extend(b"\0" * (total - len(image)))
-    add_filesystem(image)
+    count = add_filesystem(image)
     with open(image_path, "wb") as handle:
         handle.write(image)
-    print(f"filesystem: {len(FILES)} files at sector {FS_LBA}")
+    print(f"filesystem: {count} entries at sector {FS_LBA}")
     print(
         f"{image_path}: {len(image)} bytes, entry 0x{entry:04x}, "
         f"{len(segments)} segments, boot sector {image[510:512].hex()}, "

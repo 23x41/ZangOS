@@ -72,24 +72,28 @@ pub extern "C" fn kmain() -> ! {
     }
     match fs::mount() {
         Ok(count) => {
-            print_line(&format_args!("FS: {} files on the disk", count));
+            print_line(&format_args!("FS: {} entries on the disk", count));
             for index in 0..count {
                 let Some(file) = fs::get(index) else { break };
+                if file.is_dir() {
+                    print_line(&format_args!("FS: {}/ is a directory", fs::path(index)));
+                    continue;
+                }
                 match fs::contents(file) {
                     Ok(text) => print_line(&format_args!(
                         "FS: {} {} bytes: {}",
-                        file.name(),
+                        fs::path(index),
                         file.size,
                         text.trim_end()
                     )),
                     Err("the file is not text") => print_line(&format_args!(
                         "FS: {} {} bytes, a program",
-                        file.name(),
+                        fs::path(index),
                         file.size
                     )),
                     Err(reason) => print_line(&format_args!(
                         "FS: {} is unreadable: {}",
-                        file.name(),
+                        fs::path(index),
                         reason
                     )),
                 }
@@ -144,6 +148,9 @@ pub extern "C" fn kmain() -> ! {
             }
             if name.is(b'w') {
                 run_program("writer");
+            }
+            if name.is(b'd') {
+                run_program("dirs");
             }
         }
 
