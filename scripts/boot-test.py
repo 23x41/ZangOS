@@ -261,8 +261,8 @@ SESSIONS = [
         # it: the terminal never hands the character over, it ends the program.
         "name": "interrupt",
         "wait": ["TICKS: 200"],
-        "keys": [("r", "ELF: loaded /busybox")],
-        "type": ["a", "b", "ctrl-c"],
+        "keys": [("h", "ELF: loaded /signals")],
+        "type": ["ctrl-c"],
         "expect": [
             "SIGNAL: interrupt, process 1 ends",
         ],
