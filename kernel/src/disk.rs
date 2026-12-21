@@ -3,7 +3,7 @@
 //! This is the simplest way to talk to a disk: ask the controller for a sector
 //! and read 256 words out of its data port. DMA and interrupts come later.
 
-use crate::port::{inb, inw, outb, outw};
+use crate::arch::port::{inb, inw, outb, outw};
 
 const DATA: u16 = 0x1F0;
 const SECTOR_COUNT: u16 = 0x1F2;

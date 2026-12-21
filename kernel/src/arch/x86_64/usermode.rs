@@ -20,17 +20,17 @@ pub const SYS_WRITE: u64 = 1;
 pub const SYS_EXIT: u64 = 60;
 
 /// Places the built-in program in a process's window and jumps to it.
-pub fn enter(space: &crate::paging::Space) -> ! {
+pub fn enter(space: &crate::arch::paging::Space) -> ! {
     unsafe {
         let code = program();
-        let target = crate::paging::physical(space, PROGRAM) as *mut u8;
+        let target = crate::arch::paging::physical(space, PROGRAM) as *mut u8;
         for (index, byte) in code.iter().enumerate() {
             core::ptr::write_volatile(target.add(index), *byte);
         }
         for (index, byte) in MESSAGE.iter().enumerate() {
             core::ptr::write_volatile(target.add(code.len() + index), *byte);
         }
-        let stack = crate::paging::physical(space, STACK_TOP) as *mut u8;
+        let stack = crate::arch::paging::physical(space, STACK_TOP) as *mut u8;
         for index in 0..16 {
             core::ptr::write_volatile(stack.add(index), 0);
         }
@@ -67,10 +67,10 @@ pub fn enter_at(entry: u64, stack: u64) -> ! {
             "xor r14d, r14d",
             "xor r15d, r15d",
             "iretq",
-            ss = in(reg) (crate::gdt::USER_DATA | 3) as u64,
+            ss = in(reg) (crate::arch::gdt::USER_DATA | 3) as u64,
             rsp = in(reg) stack,
             rflags = in(reg) 0x202u64,
-            cs = in(reg) (crate::gdt::USER_CODE | 3) as u64,
+            cs = in(reg) (crate::arch::gdt::USER_CODE | 3) as u64,
             rip = in(reg) entry,
             options(noreturn)
         );
@@ -199,7 +199,7 @@ resume_user:
 
 extern "C" {
     fn syscall_entry();
-    pub fn resume_user(context: *const crate::process::Context) -> !;
+    pub fn resume_user(context: *const crate::arch::Context) -> !;
 }
 
 #[no_mangle]
@@ -225,7 +225,7 @@ pub fn init_syscall() {
 /// rax, then rdi, rsi, rdx. The context is the program's saved registers; the
 /// result goes back in its rax, and the program is resumed with them.
 #[no_mangle]
-pub extern "C" fn syscall_fast(number: u64, context: *mut crate::process::Context) {
+pub extern "C" fn syscall_fast(number: u64, context: *mut crate::arch::Context) {
     let context = unsafe { &mut *context };
     let result = crate::syscall::dispatch(number, context);
     context.rax = result;
@@ -235,7 +235,7 @@ pub extern "C" fn syscall_fast(number: u64, context: *mut crate::process::Contex
 
 /// Continues a program where the kernel left it, in whatever space the caller
 /// has already switched to.
-pub fn resume(context: &crate::process::Context) -> ! {
+pub fn resume(context: &crate::arch::Context) -> ! {
     unsafe { resume_user(context) }
 }
 

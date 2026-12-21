@@ -5,33 +5,9 @@
 //! cooperative for now: a parent gives the machine up in wait4, and a child
 //! gives it back when it exits.
 
-use crate::paging::{self, Space};
+use crate::arch::paging::{self, Space};
 
-/// The registers a program comes back to. The layout matches the frame the
-/// system-call entry stub builds and the one `resume_user` reads, so the
-/// offsets in the assembly are the fields below in order.
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct Context {
-    pub rax: u64,
-    pub rbx: u64,
-    pub rcx: u64,
-    pub rdx: u64,
-    pub rsi: u64,
-    pub rdi: u64,
-    pub rbp: u64,
-    pub r8: u64,
-    pub r9: u64,
-    pub r10: u64,
-    pub r11: u64,
-    pub r12: u64,
-    pub r13: u64,
-    pub r14: u64,
-    pub r15: u64,
-    pub rip: u64,
-    pub rsp: u64,
-    pub rflags: u64,
-}
+pub use crate::arch::context::Context;
 
 const NO_CONTEXT: Context = Context {
     rax: 0,
@@ -204,7 +180,7 @@ pub fn stop(context: &Context, status: i64) -> ! {
             (*back).context.rax = me.pid;
             CURRENT = other;
             paging::enter(&parent.space);
-            crate::usermode::resume(&(*back).context)
+            crate::arch::usermode::resume(&(*back).context)
         }
     }
     block(context)
@@ -232,15 +208,15 @@ pub fn set_fs_base(base: u64) {
     unsafe {
         (*entry(running())).fs_base = base;
     }
-    crate::usermode::set_fs_base(base);
+    crate::arch::usermode::set_fs_base(base);
 }
 
 /// Gives the machine to a process: its own thread pointer first, then its
 /// registers.
 pub fn resume_at(index: usize) -> ! {
     let process = unsafe { *entry(index) };
-    crate::usermode::set_fs_base(process.fs_base);
-    crate::usermode::resume(&process.context)
+    crate::arch::usermode::set_fs_base(process.fs_base);
+    crate::arch::usermode::resume(&process.context)
 }
 
 /// Continues a stopped process, so it carries on where it was stopped.
@@ -280,7 +256,7 @@ pub fn block(context: &Context) -> ! {
             }
         }
         // Nothing else can run: wait for the clock and look again.
-        unsafe { core::arch::asm!("sti", "hlt", "cli", options(nomem, nostack)) };
+        crate::arch::interrupts::wait_for_interrupt();
     }
 }
 
@@ -472,7 +448,7 @@ pub fn wait(context: &Context, wanted: i64, status_at: u64, options: u64) -> u64
             entry(index).write(EMPTY);
             // The child is gone for good now, so its memory goes back to be
             // handed to the next process instead of being lost.
-            crate::paging::destroy(child.space);
+            crate::arch::paging::destroy(child.space);
         }
         return child.pid;
     }
@@ -504,7 +480,7 @@ pub fn preempt(context: Context) -> Option<(Space, Context)> {
     }
     let process = unsafe { *entry(index) };
     // The next process's thread pointer goes with it.
-    crate::usermode::set_fs_base(process.fs_base);
+    crate::arch::usermode::set_fs_base(process.fs_base);
     Some((process.space, process.context))
 }
 
@@ -546,7 +522,7 @@ pub fn exit(status: i64) -> ! {
             CURRENT = other;
             paging::enter(&parent.space);
         }
-        crate::usermode::resume(&unsafe { (*entry(other)).context })
+        crate::arch::usermode::resume(&unsafe { (*entry(other)).context })
     }
     // Nobody was waiting for this process, but another one may be runnable:
     // give it the machine rather than stopping the whole system.
@@ -556,13 +532,9 @@ pub fn exit(status: i64) -> ! {
             CURRENT = index;
             paging::enter(&next.space);
         }
-        crate::usermode::resume(&next.context)
+        crate::arch::usermode::resume(&next.context)
     }
-    loop {
-        unsafe {
-            core::arch::asm!("cli", "hlt", options(nomem, nostack));
-        }
-    }
+    crate::arch::interrupts::stop()
 }
 
 /// The status a parent reads, in the shape Linux uses: the exit code in the

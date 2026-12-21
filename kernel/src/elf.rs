@@ -17,7 +17,7 @@ pub struct Loaded {
     pub phnum: u64,
 }
 
-pub fn load(index: usize, space: &crate::paging::Space) -> Result<Loaded, &'static str> {
+pub fn load(index: usize, space: &crate::arch::paging::Space) -> Result<Loaded, &'static str> {
     let file = fs::get(index).ok_or("no such file")?;
     let image = fs::read_all(file)?;
     if image.len() < 64 || &image[0..4] != b"\x7fELF" || image[4] != 2 {
@@ -28,7 +28,7 @@ pub fn load(index: usize, space: &crate::paging::Space) -> Result<Loaded, &'stat
     }
     let entry = double(image, 24);
     let table = double(image, 32) as usize;
-    let mut phdr = crate::paging::WINDOW + table as u64;
+    let mut phdr = crate::arch::paging::WINDOW + table as u64;
     let entry_size = half(image, 54) as usize;
     let count = half(image, 56) as usize;
 
@@ -47,7 +47,7 @@ pub fn load(index: usize, space: &crate::paging::Space) -> Result<Loaded, &'stat
         if offset + file_size > image.len() || memory_size < file_size {
             return Err("a segment runs past the file");
         }
-        if address < crate::paging::WINDOW {
+        if address < crate::arch::paging::WINDOW {
             // The first segment is the ELF headers, which the program does not
             // need once it is running.
             continue;
@@ -57,7 +57,7 @@ pub fn load(index: usize, space: &crate::paging::Space) -> Result<Loaded, &'stat
             // program will find them.
             phdr = address + (table - offset) as u64;
         }
-        let physical = crate::paging::physical(space, address);
+        let physical = crate::arch::paging::physical(space, address);
         unsafe {
             let target = physical as *mut u8;
             core::ptr::copy_nonoverlapping(

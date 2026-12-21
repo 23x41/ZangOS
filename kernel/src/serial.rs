@@ -1,6 +1,6 @@
 //! COM1, polled. The boot test reads this port; the screen gets the same text.
 
-use crate::port::{inb, outb};
+use crate::arch::port::{inb, outb};
 
 const DATA: u16 = 0x3F8;
 const IER: u16 = 0x3F9;

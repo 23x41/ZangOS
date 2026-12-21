@@ -8,8 +8,6 @@
 //! in the raw mode a line editor puts the terminal into, each character is
 //! delivered as it arrives and nothing is echoed.
 
-use core::arch::asm;
-
 const LINE_MAX: usize = 256;
 
 const ENTER: u8 = 0x1c;
@@ -62,7 +60,7 @@ pub fn set_mode(canonical: bool, echo: bool) {
 
 /// Reads one line, or whatever has arrived in raw mode. It does not return
 /// until there is something to return: the program waits on the keyboard.
-pub fn read(context: &mut crate::process::Context, buffer: *mut u8, count: usize) -> i64 {
+pub fn read(context: &mut crate::arch::Context, buffer: *mut u8, count: usize) -> i64 {
     loop {
         stop_now(context);
         interrupt_now(context);
@@ -98,7 +96,7 @@ pub fn read(context: &mut crate::process::Context, buffer: *mut u8, count: usize
         ));
         // Nothing yet. The keyboard interrupt is the only thing that can change
         // that, and a halted processor with interrupts off would never see it.
-        unsafe { asm!("sti", "hlt", "cli", options(nomem, nostack)) };
+        crate::arch::interrupts::wait_for_interrupt();
     }
 }
 
@@ -138,7 +136,7 @@ fn reply(bytes: &[u8]) {
 /// and the shell that started it gets its exit status.
 /// Stops the program in front of the terminal if Ctrl-Z was typed, unless it
 /// asked to be called instead.
-pub fn stop_now(context: &mut crate::process::Context) {
+pub fn stop_now(context: &mut crate::arch::Context) {
     poll();
     let console = unsafe { &mut *core::ptr::addr_of_mut!(CONSOLE) };
     if !console.stop {
@@ -157,7 +155,7 @@ pub fn stop_now(context: &mut crate::process::Context) {
         context.rip = handler;
         context.rdi = SIGNAL_STOP;
         context.rax = 0;
-        unsafe { crate::usermode::resume_user(context) }
+        unsafe { crate::arch::usermode::resume_user(context) }
     }
     crate::print_line(&format_args!(
         "SIGNAL: stop, process {} stops",
@@ -168,7 +166,7 @@ pub fn stop_now(context: &mut crate::process::Context) {
     crate::process::stop(context, ((SIGNAL_STOP as i64) << 8) | 0x7f)
 }
 
-pub fn interrupt_now(context: &mut crate::process::Context) {
+pub fn interrupt_now(context: &mut crate::arch::Context) {
     poll();
     let console = unsafe { &mut *core::ptr::addr_of_mut!(CONSOLE) };
     if !console.interrupt {
@@ -190,7 +188,7 @@ pub fn interrupt_now(context: &mut crate::process::Context) {
         context.rip = handler;
         context.rdi = SIGNAL_INTERRUPT;
         context.rax = 0;
-        unsafe { crate::usermode::resume_user(context) }
+        unsafe { crate::arch::usermode::resume_user(context) }
     }
     crate::print_line(&format_args!(
         "SIGNAL: interrupt, process {} ends",
@@ -208,7 +206,7 @@ pub fn available() -> bool {
 
 /// Turns the scancodes the keyboard queued into characters.
 pub fn poll() {
-    while let Some(scancode) = crate::keyboard::pop() {
+    while let Some(scancode) = crate::arch::keyboard::pop() {
         let console = unsafe { &mut *core::ptr::addr_of_mut!(CONSOLE) };
         match scancode {
             LEFT_SHIFT | RIGHT_SHIFT => console.shift = true,

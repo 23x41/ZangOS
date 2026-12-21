@@ -137,7 +137,7 @@ pub fn dump_recent() {
 
 /// Handles one call. The arguments are the program's registers, in the Linux
 /// order: rdi, rsi, rdx, r10, r8, r9.
-pub fn dispatch(number: u64, context: &mut crate::process::Context) -> u64 {
+pub fn dispatch(number: u64, context: &mut crate::arch::Context) -> u64 {
     // A stop or an interrupt typed at the terminal, delivered to the program in
     // front of it, whether it was waiting for a key or running.
     crate::console::stop_now(context);
@@ -149,7 +149,7 @@ pub fn dispatch(number: u64, context: &mut crate::process::Context) -> u64 {
     // The thread pointer is a register of the machine, and a program that has
     // just been given the machine may be carrying another program's. Setting it
     // from the process that is running now makes that impossible to inherit.
-    crate::usermode::set_fs_base(crate::process::fs_base());
+    crate::arch::usermode::set_fs_base(crate::process::fs_base());
     let first = context.rdi;
     let second = context.rsi;
     let third = context.rdx;
@@ -300,7 +300,7 @@ fn execve(path: *const u8, length: usize, argv: u64) -> u64 {
             // The old program's thread pointer points into memory the new
             // program has just overwritten. A new program starts with none and
             // sets its own, which is what a fresh start looks like.
-            crate::usermode::set_fs_base(0);
+            crate::arch::usermode::set_fs_base(0);
             let space = crate::process::space();
             let stack = crate::stack::build(
                 Some(&space),
@@ -317,7 +317,7 @@ fn execve(path: *const u8, length: usize, argv: u64) -> u64 {
                 "EXEC: {} at entry 0x{:x}, stack 0x{:x}, {} argument(s)",
                 name, loaded.entry, stack, count
             ));
-            crate::usermode::enter_at(loaded.entry, stack)
+            crate::arch::usermode::enter_at(loaded.entry, stack)
         }
         Err(reason) => {
             crate::print_line(&format_args!("EXEC: {}", reason));
@@ -351,7 +351,7 @@ fn reset() {
     // the mmap region were the old program's, and it wrote in them, so they are
     // cleared before the new program can ask.
     let space = crate::process::space();
-    let heap = crate::paging::physical(&space, HEAP_START) as *mut u8;
+    let heap = crate::arch::paging::physical(&space, HEAP_START) as *mut u8;
     unsafe {
         core::ptr::write_bytes(heap, 0, (MMAP_END - HEAP_START) as usize);
     }
@@ -364,7 +364,7 @@ fn reset() {
 const POLLIN: i16 = 0x1;
 
 fn poll(fds: *mut u8, count: u64, timeout: i32) -> i64 {
-    let start = crate::timer::ticks();
+    let start = crate::arch::timer::ticks();
     loop {
         let mut ready = 0i64;
         for index in 0..count as usize {
@@ -393,14 +393,14 @@ fn poll(fds: *mut u8, count: u64, timeout: i32) -> i64 {
         }
         if timeout > 0 {
             // A hundred ticks a second, so a millisecond is a hundredth of one.
-            let elapsed = crate::timer::ticks().wrapping_sub(start);
+            let elapsed = crate::arch::timer::ticks().wrapping_sub(start);
             if elapsed * 10 >= timeout as u64 {
                 return 0;
             }
         }
         // Nothing yet: the keyboard interrupt is the only thing that can change
         // the answer, and a halted processor with interrupts off never sees it.
-        unsafe { core::arch::asm!("sti", "hlt", "cli", options(nomem, nostack)) };
+        crate::arch::interrupts::wait_for_interrupt();
     }
 }
 
@@ -522,7 +522,7 @@ fn get_word(at: *const u8, offset: usize) -> u32 {
     u32::from_le_bytes(bytes)
 }
 
-fn write(context: &mut crate::process::Context, fd: u64, buffer: *const u8, count: usize) -> i64 {
+fn write(context: &mut crate::arch::Context, fd: u64, buffer: *const u8, count: usize) -> i64 {
     if pipe_of(fd).is_some() {
         return pipe_write(context, fd, buffer, count);
     }
@@ -550,11 +550,11 @@ fn write(context: &mut crate::process::Context, fd: u64, buffer: *const u8, coun
 fn nanosleep(request: *const u8) -> i64 {
     let seconds = get_word64(request, 0);
     let nanoseconds = get_word64(request, 8);
-    let start = crate::timer::ticks();
+    let start = crate::arch::timer::ticks();
     let want = seconds.saturating_mul(100) + nanoseconds.div_ceil(10_000_000);
-    while crate::timer::ticks().wrapping_sub(start) < want {
+    while crate::arch::timer::ticks().wrapping_sub(start) < want {
         // The clock interrupt is what ends the wait.
-        unsafe { core::arch::asm!("sti", "hlt", "cli", options(nomem, nostack)) };
+        crate::arch::interrupts::wait_for_interrupt();
     }
     0
 }
@@ -785,7 +785,7 @@ fn resolve_path(name: &str) -> Option<usize> {
 
 /// The wall clock, counted from boot: the timer ticks a hundred times a second.
 fn clock_gettime(out: *mut u8) -> u64 {
-    let ticks = crate::timer::ticks();
+    let ticks = crate::arch::timer::ticks();
     unsafe {
         core::ptr::write_unaligned(out as *mut u64, ticks / 100);
         core::ptr::write_unaligned(out.add(8) as *mut u64, (ticks % 100) * 10_000_000);
@@ -794,7 +794,7 @@ fn clock_gettime(out: *mut u8) -> u64 {
 }
 
 fn gettimeofday(out: *mut u8) -> u64 {
-    let ticks = crate::timer::ticks();
+    let ticks = crate::arch::timer::ticks();
     unsafe {
         core::ptr::write_unaligned(out as *mut u64, ticks / 100);
         core::ptr::write_unaligned(out.add(8) as *mut u64, (ticks % 100) * 10_000);
@@ -810,7 +810,7 @@ fn arch_prctl(code: u64, address: u64) -> u64 {
             crate::process::set_fs_base(address);
             0
         }
-        0x1001 => crate::usermode::fs_base(),
+        0x1001 => crate::arch::usermode::fs_base(),
         _ => EINVAL as u64,
     }
 }
@@ -887,7 +887,7 @@ fn c_string(at: *const u8) -> (&'static [u8], usize) {
 
 /// Writes several pieces of memory in one call, which is how an applet
 /// prints a line made of parts.
-fn writev(context: &mut crate::process::Context, fd: u64, vectors: *const u8, count: usize) -> i64 {
+fn writev(context: &mut crate::arch::Context, fd: u64, vectors: *const u8, count: usize) -> i64 {
     let mut total = 0i64;
     for index in 0..count.min(8) {
         let base = unsafe { core::ptr::read_unaligned(vectors.add(index * 16) as *const u64) };
@@ -903,7 +903,7 @@ fn writev(context: &mut crate::process::Context, fd: u64, vectors: *const u8, co
 }
 
 /// Copies from one open file to another, which is how `cat` writes what it read.
-fn sendfile(context: &mut crate::process::Context, out_fd: u64, in_fd: u64, count: usize) -> i64 {
+fn sendfile(context: &mut crate::arch::Context, out_fd: u64, in_fd: u64, count: usize) -> i64 {
     let mut buffer = [0u8; 512];
     let mut total = 0usize;
     while total < count {
@@ -1004,15 +1004,15 @@ fn sigaction(signal: u64, action: *const u8) -> i64 {
 }
 
 /// Returns from a signal handler to where the program was when it was called.
-fn return_to_interrupted(context: &mut crate::process::Context) -> u64 {
+fn return_to_interrupted(context: &mut crate::arch::Context) -> u64 {
     let Some(interrupted) = crate::process::interrupted() else {
         return EINVAL as u64;
     };
     *context = interrupted;
-    unsafe { crate::usermode::resume_user(context) }
+    unsafe { crate::arch::usermode::resume_user(context) }
 }
 
-fn read(context: &mut crate::process::Context, fd: u64, buffer: *mut u8, count: usize) -> i64 {
+fn read(context: &mut crate::arch::Context, fd: u64, buffer: *mut u8, count: usize) -> i64 {
     // A program that reads descriptor 0 without having opened anything on it is
     // reading the keyboard, and so is a program that opened the terminal.
     if fd == 0 && !is_open(0) {
@@ -1299,7 +1299,7 @@ fn pipe_of(fd: u64) -> Option<(usize, bool)> {
     Some((entry.pipe, entry.writing))
 }
 
-fn pipe_read(context: &mut crate::process::Context, fd: u64, buffer: *mut u8, count: usize) -> i64 {
+fn pipe_read(context: &mut crate::arch::Context, fd: u64, buffer: *mut u8, count: usize) -> i64 {
     let Some((which, _)) = pipe_of(fd) else {
         return EBADF;
     };
@@ -1326,12 +1326,7 @@ fn pipe_read(context: &mut crate::process::Context, fd: u64, buffer: *mut u8, co
     crate::process::block(context)
 }
 
-fn pipe_write(
-    context: &mut crate::process::Context,
-    fd: u64,
-    buffer: *const u8,
-    count: usize,
-) -> i64 {
+fn pipe_write(context: &mut crate::arch::Context, fd: u64, buffer: *const u8, count: usize) -> i64 {
     let Some((which, _)) = pipe_of(fd) else {
         return EBADF;
     };

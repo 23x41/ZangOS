@@ -1,7 +1,7 @@
 //! The two 8259 interrupt controllers, remapped so their interrupts arrive on
 //! vectors 32..47 instead of colliding with the CPU's exception vectors.
 
-use crate::port::outb;
+use crate::arch::port::outb;
 
 const MASTER_COMMAND: u16 = 0x20;
 const MASTER_DATA: u16 = 0x21;

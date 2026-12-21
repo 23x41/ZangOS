@@ -6,7 +6,7 @@
 //! is and where the program's entry is. Without them a static binary reads
 //! through a null pointer and dies.
 
-use crate::paging::{self, Space};
+use crate::arch::paging::{self, Space};
 
 /// Where a program's stack starts. It sits just below the heap, at the top of
 /// the range a program owns.

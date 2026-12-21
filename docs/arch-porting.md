@@ -1,0 +1,114 @@
+# Porting ZangOS to another architecture
+
+The kernel is split in two: everything under `kernel/src/arch/x86_64/` is about
+the machine, and everything else is about the system. A new architecture is a
+new folder under `kernel/src/arch/`, chosen in `kernel/src/arch/mod.rs`, that
+provides the items below. Nothing outside `arch/` contains assembly or writes to
+a hardware port.
+
+## What a new architecture has to provide
+
+The names are the interface `kernel/src/arch/mod.rs` re-exports; a port may
+implement them however its machine works.
+
+### `context` - the saved registers
+
+- `Context`, a `#[repr(C)]`, `Copy` struct of the registers a program comes back
+  to: the general registers, the instruction pointer, the stack pointer and the
+  flags word. The kernel stores one per process, so the fields must be plain
+  integers. On x86_64 the layout is the frame the system-call entry stub builds,
+  so the assembly's offsets and the struct's fields are the same order.
+
+### `gdt` - privilege and the kernel stack
+
+- `init(kernel_stack_top: u64)`: whatever the machine needs before it can run
+  user code and take an interrupt in kernel mode. On x86_64 that is the GDT, the
+  TSS and the ring 0 stack in it. A machine with a different privilege model
+  still has to make "a program runs unprivileged and a trap returns to the
+  kernel on a kernel stack" true.
+
+### `interrupts` - the trap table
+
+- `init()`: install the table and route the machine's traps and device
+  interrupts to the handlers.
+- `enable()`, `halt()`, `wait_for_interrupt()`, `stop() -> !`, `breakpoint()`:
+  the idle and debug primitives the rest of the kernel uses instead of inline
+  assembly.
+- `vector_name(vector: u64) -> &'static str`: the name a fault is reported by.
+- The handlers themselves, which must call the generic kernel in the same three
+  places: a timer tick goes to `process::preempt`, a system call goes to
+  `syscall::dispatch` with the running `Context`, and a fault prints the report
+  the boot test reads.
+
+### `keyboard` - keys as they are pressed
+
+- `push(scancode)`, `pop() -> Option<u8>`, `name(scancode) -> Name` and
+  `Name::is(u8)`: the kernel's only keyboard is the one the boot test types on.
+  A port needs to deliver a byte per key and say whether it is a letter.
+
+### `paging` - one address space per process
+
+- `Space` (what identifies an address space), `create() -> Option<Space>`,
+  `enter(&Space)`, `destroy(Space)`, `physical(&Space, address) -> u64`.
+- `WINDOW` and `WINDOW_BYTES`: the address a program is linked at and the size
+  of the private window behind it (program, heap and mmap region). Every program
+  is loaded at the same address into its own window; that is what makes two
+  programs able to think they both live at 4 MiB.
+- `destroy` must give the frames back: a session forks and execs dozens of times
+  and the machine has to survive it.
+
+### `pic` - the interrupt controller
+
+- `init()` and `acknowledge(vector: u64)`: whatever has to happen for a device
+  interrupt to arrive and for the next one to be delivered.
+
+### `port` - the way a device is spoken to
+
+- `inb`, `outb`, `inw`, `outw`. Only the drivers use these (`disk`, `serial`,
+  `vga`); the rest of the kernel never touches a port.
+
+### `timer` - the clock the scheduler runs on
+
+- `init()`, `tick()`, `ticks() -> u64`: a monotonic tick at a known rate (100 Hz
+  today). The scheduler, `nanosleep` and the boot test's `TICKS:` lines all
+  count on it.
+
+### `usermode` - entering and leaving a program
+
+- `enter(&Space) -> !`: start the first program.
+- `enter_at(entry: u64, stack: u64) -> !`: start a program the loader has put in
+  memory.
+- `init_syscall()`: whatever the machine needs so a program can ask the kernel
+  for something (on x86_64, the `syscall` instruction's entry point).
+- `resume(&Context) -> !`: put a saved `Context` back and continue that program.
+- `set_fs_base(u64)`, `fs_base() -> u64`: the thread pointer a program sets for
+  itself. It is per process, and it must be reloaded whenever the machine
+  changes hands, or a program resumes with another program's thread pointer.
+
+## What is still x86_64 in the generic code
+
+The split is honest about the machine, not about the ABI, and these are the
+places a second architecture would have to look at:
+
+- **The system-call numbers and arguments are the Linux x86_64 ABI.**
+  `kernel/src/syscall.rs` dispatches on the x86_64 numbers (`read` is 0, `write`
+  is 1, `mkdir` is 83) and reads its arguments out of `Context`'s registers. A
+  port to a machine Linux numbers differently needs a translation table, not
+  just a new folder. The number constants live at the top of `syscall.rs` and are
+  not behind the arch interface.
+- **The initial stack layout in `kernel/src/stack.rs`** is the Linux process
+  start: `argc`, `argv`, `envp`, `auxv` and the `AT_*` entries, with the pointer
+  the ABI names in the registers. It is Linux-generic but not
+  architecture-generic.
+- **`kernel/src/elf.rs`** loads a 64-bit ELF and honours `PT_LOAD` and the
+  interpreter segment. That is architecture-neutral, but it assumes 64-bit
+  pointers throughout the kernel.
+- **The ATA driver (`kernel/src/disk.rs`), the serial port (`serial.rs`) and the
+  text buffer (`vga.rs`) are device code that speaks port I/O** (and, for the
+  screen, the 0xB8000 text buffer). They are not in `arch/` because they are
+  devices rather than the instruction set, but a machine without port-mapped I/O
+  would have to provide different drivers behind the same functions.
+- **`Context` is `#[repr(C)]` with x86_64's register names.** It is in `arch/`,
+  but the generic scheduler stores it, copies it and hands it back, so a port
+  has to supply a `Context` that the generic code can copy and that its own
+  `resume` understands.
