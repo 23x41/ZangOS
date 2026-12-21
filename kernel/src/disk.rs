@@ -25,7 +25,9 @@ const IDENTIFY: u8 = 0xEC;
 pub const SECTOR_SIZE: usize = 512;
 
 /// Asks the drive who it is. Returns its model string when a drive answers.
-pub fn model() -> Option<Model> {
+/// The drive's own description of itself: 256 words, or nothing when it does
+/// not answer the identify command.
+fn identify() -> Option<[u16; 256]> {
     unsafe {
         outb(DRIVE, 0xA0);
         outb(SECTOR_COUNT, 0);
@@ -47,27 +49,53 @@ pub fn model() -> Option<Model> {
         for word in words.iter_mut() {
             *word = inw(DATA);
         }
-        // Words 27..46 hold the model, two bytes per word, high byte first.
-        let mut name = [0u8; 40];
-        for index in 0..20 {
-            let word = words[27 + index];
-            name[index * 2] = (word >> 8) as u8;
-            name[index * 2 + 1] = word as u8;
-        }
-        let end = name
-            .iter()
-            .position(|byte| *byte == 0)
-            .unwrap_or(name.len());
-        let mut model = Model {
-            name: [0u8; 40],
-            len: 0,
-        };
-        for (slot, byte) in model.name.iter_mut().zip(name[..end].iter()) {
-            *slot = *byte;
-        }
-        model.len = end;
-        Some(model)
+        Some(words)
     }
+}
+
+/// How many sectors the drive has. The filesystem asks so a file cannot be
+/// given sectors the disk does not have; the answer is kept, because asking is
+/// a command the drive takes its time over.
+pub fn sectors() -> Option<u32> {
+    static mut TOTAL: u32 = 0;
+    unsafe {
+        if TOTAL != 0 {
+            return Some(TOTAL);
+        }
+        let words = identify()?;
+        // Words 60 and 61 hold the count of addressable sectors, low word
+        // first.
+        let total = (words[60] as u32) | ((words[61] as u32) << 16);
+        if total == 0 {
+            return None;
+        }
+        TOTAL = total;
+        Some(total)
+    }
+}
+
+pub fn model() -> Option<Model> {
+    let words = identify()?;
+    // Words 27..46 hold the model, two bytes per word, high byte first.
+    let mut name = [0u8; 40];
+    for index in 0..20 {
+        let word = words[27 + index];
+        name[index * 2] = (word >> 8) as u8;
+        name[index * 2 + 1] = word as u8;
+    }
+    let end = name
+        .iter()
+        .position(|byte| *byte == 0)
+        .unwrap_or(name.len());
+    let mut model = Model {
+        name: [0u8; 40],
+        len: 0,
+    };
+    for (slot, byte) in model.name.iter_mut().zip(name[..end].iter()) {
+        *slot = *byte;
+    }
+    model.len = end;
+    Some(model)
 }
 
 pub struct Model {

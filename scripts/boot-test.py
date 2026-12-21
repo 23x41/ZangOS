@@ -22,7 +22,7 @@ BOOT_LINES = [
     "IDT: loaded, 48 vectors (32 exceptions, 16 interrupts)",
     "timer: 100 Hz, keyboard on interrupt",
     "DISK: sector 0 read, signature 55aa at 510",
-    "FS: 27 entries on the disk",
+    "FS: 30 entries on the disk",
     "FS: docs/ is a directory",
     "FS: docs/readme.txt 39 bytes: docs/readme.txt: a file in a directory",
     "FS: hello.txt 18 bytes: hello from ZangOS",
@@ -426,7 +426,7 @@ SESSIONS = [
                 "FS: kept.txt 5 bytes: kept",
             ],
             "absent": [
-                "FS: 27 entries",
+                "FS: 30 entries",
             ],
         },
     },
@@ -498,6 +498,45 @@ SESSIONS = [
             "unknown number",
             "Read-only",
         ],
+    },
+    {
+        # A file that grows past the one sector it starts with: five thousand
+        # bytes written, read back the same length, and a byte-for-byte copy of
+        # it made the same way.
+        "name": "grow",
+        "wait": ["TICKS: 200"],
+        "keys": [("q", "ELF: loaded /busybox")],
+        "type": [
+            "h", "e", "a", "d", "spc", "minus", "c", "spc", "5", "0", "0", "0",
+            "spc", "b", "u", "s", "y", "b", "o", "x", "spc",
+            "shift-dot", "spc", "p", "a", "r", "t", "ret",
+            "w", "c", "spc", "minus", "c", "spc", "p", "a", "r", "t", "ret",
+            "c", "a", "t", "spc", "p", "a", "r", "t", "spc",
+            "shift-dot", "spc", "c", "o", "p", "y", "ret",
+            "w", "c", "spc", "minus", "c", "spc", "c", "o", "p", "y", "ret",
+            "c", "m", "p", "spc", "p", "a", "r", "t", "spc", "c", "o", "p",
+            "y", "spc", "shift-7", "shift-7", "spc", "e", "c", "h", "o",
+            "spc", "s", "a", "m", "e", "ret",
+        ],
+        "expect": [
+            "5000 part",
+            "5000 copy",
+            "same",
+        ],
+        "absent": [
+            "not found",
+            "differ",
+            "Read-only",
+            "No space",
+        ],
+        "reboot": {
+            "expect": [
+                "FS: part 5000 bytes",
+            ],
+            "absent": [
+                "FS: part 512 bytes",
+            ],
+        },
     },
     {
         "name": "fault",
