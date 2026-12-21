@@ -21,7 +21,7 @@ BOOT_LINES = [
     "IDT: loaded, 48 vectors (32 exceptions, 16 interrupts)",
     "timer: 100 Hz, keyboard on interrupt",
     "DISK: sector 0 read, signature 55aa at 510",
-    "FS: 13 entries on the disk",
+    "FS: 14 entries on the disk",
     "FS: docs/ is a directory",
     "FS: docs/readme.txt 39 bytes: docs/readme.txt: a file in a directory",
     "FS: hello.txt 18 bytes: hello from ZangOS",
@@ -129,6 +129,16 @@ SESSIONS = [
         "keys": [("b", "ELF: loaded /big")],
         "expect": [
             "big: a large program ran",
+            "SYSCALL: exit(0) from ring 3",
+        ],
+    },
+    {
+        "name": "ls",
+        "wait": ["TICKS: 200"],
+        "keys": [("l", "ELF: loaded /ls")],
+        "expect": [
+            "ls: /docs: readme.txt (1 entries)",
+            "ls: both directories listed",
             "SYSCALL: exit(0) from ring 3",
         ],
     },

@@ -174,6 +174,11 @@ pub fn path(index: usize) -> &'static str {
     core::str::from_utf8(&buffer[..written]).unwrap_or("?")
 }
 
+/// How many entries the directory holds, all directories together.
+pub fn count() -> usize {
+    unsafe { COUNT }
+}
+
 pub fn get(index: usize) -> Option<&'static File> {
     unsafe {
         if index >= COUNT {

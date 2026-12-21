@@ -3,6 +3,21 @@
 Each entry says what was proven and the command that proves it. Anything not listed here does not
 work yet.
 
+## 2026-12-21 — M5b, listing a directory
+
+A program can read a directory as a list, the way Linux does.
+
+- `getdents64` (217) fills a buffer with records shaped like Linux's: inode, offset, record length,
+  type and the name. The open file's offset is the cursor, so a second call carries on where the
+  first stopped, and a record that does not fit in the space left is not consumed.
+- Only a directory can be listed; a file gives `ENOTDIR`.
+
+Proven by: `./x test` (the `ls` session types `l`; `/ls` opens `/docs`, lists one entry named
+`readme.txt`, then lists `/` and counts its thirteen).
+
+Not built yet: nothing creates or removes an entry, so the listing never changes; the inode number
+is the entry's index and nothing else; and there is no `stat` on a directory yet.
+
 ## 2026-12-21 — M5a, room for a real program
 
 A program the size of a static busybox can be loaded now.

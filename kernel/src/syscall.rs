@@ -27,6 +27,7 @@ pub const SYS_SET_ROBUST_LIST: u64 = 273;
 pub const SYS_EXIT_GROUP: u64 = 231;
 pub const SYS_BRK: u64 = 12;
 pub const SYS_GETPID: u64 = 39;
+pub const SYS_GETDENTS64: u64 = 217;
 pub const SYS_FORK: u64 = 57;
 pub const SYS_EXECVE: u64 = 59;
 pub const SYS_EXIT: u64 = 60;
@@ -39,6 +40,7 @@ const EAGAIN: i64 = -11;
 const EINVAL: i64 = -22;
 const ECHILD: i64 = -10;
 const ENOTTY: i64 = -25;
+const ENOTDIR: i64 = -20;
 
 const MAX_FDS: usize = 8;
 
@@ -77,6 +79,7 @@ pub fn dispatch(number: u64, context: &mut crate::process::Context) -> u64 {
         SYS_MMAP => mmap(second as usize) as u64,
         SYS_BRK => brk(first),
         SYS_GETPID => crate::process::current(),
+        SYS_GETDENTS64 => getdents64(first, second as *mut u8, third as usize) as u64,
         SYS_EXECVE => execve(first as *const u8, third as usize),
         SYS_WAIT4 => {
             let pid = crate::process::wait(context, first as i64, second);
@@ -192,6 +195,58 @@ fn write_file(fd: u64, buffer: *const u8, count: usize) -> i64 {
             }
             Err(_) => EINVAL,
         }
+    }
+}
+
+/// Fills a buffer with the entries of an open directory, in the shape Linux
+/// uses: inode, offset, record length, type, then the name and its terminator.
+fn getdents64(fd: u64, buffer: *mut u8, count: usize) -> i64 {
+    let slot = fd as usize;
+    if slot >= MAX_FDS {
+        return EBADF;
+    }
+    unsafe {
+        let table = core::ptr::addr_of_mut!(FDS) as *mut OpenFile;
+        let entry = &mut *table.add(slot);
+        if !entry.open {
+            return EBADF;
+        }
+        let Some(directory) = fs::get(entry.file) else {
+            return EBADF;
+        };
+        if !directory.is_dir() {
+            return ENOTDIR;
+        }
+        let mut written = 0;
+        let mut at = entry.offset;
+        while at < fs::count() {
+            let index = at;
+            let Some(child) = fs::get(index) else { break };
+            if child.parent != entry.file as u32 {
+                at += 1;
+                continue;
+            }
+            let name = child.name().as_bytes();
+            let length = (19 + name.len() + 1).div_ceil(8) * 8;
+            if written + length > count {
+                break;
+            }
+            let out = buffer.add(written);
+            core::ptr::write_unaligned(out as *mut u64, index as u64 + 1);
+            core::ptr::write_unaligned(out.add(8) as *mut i64, (at + 1) as i64);
+            core::ptr::write_unaligned(out.add(16) as *mut u16, length as u16);
+            core::ptr::write_unaligned(out.add(18), if child.is_dir() { 4u8 } else { 8u8 });
+            for (offset, byte) in name.iter().enumerate() {
+                core::ptr::write_unaligned(out.add(19 + offset), *byte);
+            }
+            for offset in 19 + name.len()..length {
+                core::ptr::write_unaligned(out.add(offset), 0u8);
+            }
+            written += length;
+            at += 1;
+        }
+        entry.offset = at;
+        written as i64
     }
 }
 
