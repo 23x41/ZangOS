@@ -112,23 +112,27 @@ pub fn output(byte: u8) {
         (2, b'6') => 3,
         (3, b'n') => {
             // The report is the answer to the question the program just asked,
-            // so anything typed before it was asked would be read as part of
-            // the answer: the report goes first, on its own.
-            console.length = 0;
+            // so the program has to read it before anything else. It goes in
+            // front of what was typed and not read yet; those characters stay,
+            // because a key typed while the previous command was still running
+            // is the program's next input, not something to throw away. Only a
+            // full line buffer loses anything, and then the oldest bytes go.
+            const REPORT: &[u8] = b"\x1b[1;1R";
+            let unread = console.length - console.taken;
+            let keep = unread.min(LINE_MAX - REPORT.len());
+            console
+                .bytes
+                .copy_within(console.length - keep..console.length, REPORT.len());
+            console.bytes[..REPORT.len()].copy_from_slice(REPORT);
+            console.length = keep + REPORT.len();
             console.taken = 0;
-            console.complete = false;
-            reply(b"\x1b[1;1R");
+            if !console.canonical {
+                console.complete = true;
+            }
             0
         }
         _ => 0,
     };
-}
-
-/// Puts bytes into what the program will read next.
-fn reply(bytes: &[u8]) {
-    for byte in bytes {
-        push(*byte);
-    }
 }
 
 /// Ends the program in front of the terminal if an interrupt was typed, the way
