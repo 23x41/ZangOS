@@ -239,6 +239,24 @@ SESSIONS = [
         ],
     },
     {
+        # A program that installs its own handler for the interrupt: the kernel
+        # has to call it, and the program has to carry on after it returns.
+        "name": "handler",
+        "wait": ["TICKS: 200"],
+        "keys": [("g", "ELF: loaded /signals")],
+        "type": ["ctrl-c"],
+        "expect": [
+            "signals: waiting for an interrupt",
+            "SIGNAL: interrupt, calling the handler in process 1",
+            "signals: handler called",
+            "signals: back in the main program after the handler",
+            "SYSCALL: exit(0) from ring 3",
+        ],
+        "absent": [
+            "unknown number",
+        ],
+    },
+    {
         # A program that does nothing but wait for the keyboard, and Ctrl-C at
         # it: the terminal never hands the character over, it ends the program.
         "name": "interrupt",

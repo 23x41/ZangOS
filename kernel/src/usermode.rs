@@ -199,7 +199,7 @@ resume_user:
 
 extern "C" {
     fn syscall_entry();
-    fn resume_user(context: *const crate::process::Context) -> !;
+    pub fn resume_user(context: *const crate::process::Context) -> !;
 }
 
 #[no_mangle]

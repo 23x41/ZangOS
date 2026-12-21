@@ -181,6 +181,10 @@ pub extern "C" fn kmain() -> ! {
             if name.is(b'n') {
                 run_program_with("busybox", &["busybox", "sh", "-c", "ls /docs"]);
             }
+            if name.is(b'g') {
+                // A program with its own interrupt handler.
+                run_program("signals");
+            }
             if name.is(b'r') {
                 // A program that only reads the keyboard, to interrupt.
                 run_program_with("busybox", &["cat"]);
