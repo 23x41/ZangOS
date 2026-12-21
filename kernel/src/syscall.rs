@@ -90,9 +90,11 @@ pub fn dispatch(number: u64, context: &mut crate::process::Context) -> u64 {
         SYS_MMAP => mmap(second as usize) as u64,
         SYS_BRK => brk(first),
         SYS_GETPID => crate::process::current(),
-        SYS_STAT | SYS_LSTAT => {
-            stat(first as *const u8, c_string(first as *const u8).1, second as *mut u8) as u64
-        }
+        SYS_STAT | SYS_LSTAT => stat(
+            first as *const u8,
+            c_string(first as *const u8).1,
+            second as *mut u8,
+        ) as u64,
         SYS_NEWFSTATAT => {
             let length = c_string(second as *const u8).1;
             if length == 0 {
