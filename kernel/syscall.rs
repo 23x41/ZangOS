@@ -152,12 +152,20 @@ pub fn dispatch(number: u64, context: &mut crate::arch::Context) -> u64 {
         SYS_UNLINKAT => remove_entry(second as *const u8) as u64,
         SYS_SYMLINK => make_symlink(first as *const u8, second as *const u8) as u64,
         SYS_READLINK => read_link(first as *const u8, second as *mut u8, third as usize) as u64,
-        SYS_GETTIMEOFDAY => gettimeofday(first as *mut u8),
-        SYS_CLOCK_GETTIME => clock_gettime(second as *mut u8),
+        SYS_GETTIMEOFDAY => crate::kernel::time::timekeeping::gettimeofday(first as *mut u8),
+        SYS_CLOCK_GETTIME => crate::kernel::time::timekeeping::clock_gettime(second as *mut u8),
         SYS_GETDENTS64 => getdents64(first, second as *mut u8, third as usize) as u64,
         SYS_POLL => poll(first as *mut u8, second, third as i32) as u64,
         SYS_PIPE | SYS_PIPE2 => pipe(first as *mut u8) as u64,
-        SYS_NANOSLEEP => nanosleep(first as *const u8, context) as u64,
+        SYS_NANOSLEEP => {
+            // The request is a `struct timespec`: seconds, then nanoseconds.
+            let seconds = get_word64(first as *const u8, 0) as i64;
+            let nanoseconds = get_word64(first as *const u8, 8) as i64;
+            match crate::kernel::time::nanosleep::sleep(seconds, nanoseconds, context) {
+                Ok(value) => value,
+                Err(()) => EINVAL as u64,
+            }
+        }
         SYS_EXECVE => execve(first as *const u8, c_string(first as *const u8).1, second),
         SYS_WAIT4 => {
             let pid = crate::kernel::process::wait(context, first as i64, second, third);
@@ -494,35 +502,8 @@ fn write(context: &mut crate::arch::Context, fd: u64, buffer: *const u8, count: 
     count as i64
 }
 
-/// Waits the time a program asked for. The clock runs at a hundred ticks a
-/// second, so a wait is counted in ticks and rounded up: a program that asks
-/// for a millisecond waits ten.
-/// Sleeps for the length of time a `struct timespec` names, and gives the
-/// machine up while it does.
-///
-/// The structure is the Linux one: seconds and nanoseconds, both signed. A
-/// length that does not exist - a negative second, or a nanosecond count that
-/// is not under a second - is EINVAL, as Linux answers it. The clock counts
-/// hundredths of a second, and a sleep is never shorter than what was asked
-/// for, so the nanoseconds round up to the next tick. When the time is up the
-/// call returns zero; the process is asleep in between, and every other process
-/// that can run does.
-fn nanosleep(request: *const u8, context: &mut crate::arch::Context) -> i64 {
-    let seconds = get_word64(request, 0) as i64;
-    let nanoseconds = get_word64(request, 8) as i64;
-    if seconds < 0 || !(0..1_000_000_000).contains(&nanoseconds) {
-        return EINVAL;
-    }
-    let ticks = (seconds as u64)
-        .saturating_mul(100)
-        .saturating_add((nanoseconds as u64).div_ceil(10_000_000));
-    if ticks == 0 {
-        return 0;
-    }
-    let until = crate::arch::timer::ticks().saturating_add(ticks);
-    crate::kernel::sched::sleep(context, until)
-}
-
+/// Reads one word of a program's structure, which is how the arguments of a
+/// call that names a structure arrive.
 fn get_word64(at: *const u8, offset: usize) -> u64 {
     let mut bytes = [0u8; 8];
     for (index, byte) in bytes.iter_mut().enumerate() {
@@ -800,25 +781,6 @@ fn resolve_path(name: &str) -> Option<usize> {
     } else {
         fs::resolve_in(name, crate::kernel::process::cwd())
     }
-}
-
-/// The wall clock, counted from boot: the timer ticks a hundred times a second.
-fn clock_gettime(out: *mut u8) -> u64 {
-    let ticks = crate::arch::timer::ticks();
-    unsafe {
-        core::ptr::write_unaligned(out as *mut u64, ticks / 100);
-        core::ptr::write_unaligned(out.add(8) as *mut u64, (ticks % 100) * 10_000_000);
-    }
-    0
-}
-
-fn gettimeofday(out: *mut u8) -> u64 {
-    let ticks = crate::arch::timer::ticks();
-    unsafe {
-        core::ptr::write_unaligned(out as *mut u64, ticks / 100);
-        core::ptr::write_unaligned(out.add(8) as *mut u64, (ticks % 100) * 10_000);
-    }
-    0
 }
 
 /// Fills a buffer with the entries of an open directory, in the shape Linux
