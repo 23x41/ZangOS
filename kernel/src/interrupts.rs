@@ -297,6 +297,17 @@ pub extern "C" fn irq_dispatch(vector: u64, frame: &mut Frame) {
 }
 
 /// Called from the common stub with the frame it built on the stack.
+/// The first bytes of the instruction that faulted, which is often the only
+/// way to tell what the machine objected to.
+fn fault_bytes(at: u64) -> u64 {
+    let mut value = 0u64;
+    for index in 0..8u64 {
+        let byte = unsafe { core::ptr::read_volatile((at + index) as *const u8) };
+        value |= (byte as u64) << (index * 8);
+    }
+    value
+}
+
 /// The address a page fault was about.
 fn fault_address() -> u64 {
     let address: u64;
@@ -309,12 +320,15 @@ fn fault_address() -> u64 {
 #[no_mangle]
 pub extern "C" fn fault_dispatch(frame: &Frame) -> ! {
     crate::print_line(&format_args!(
-        "FAULT: {} (vector {}, error 0x{:x}) at rip 0x{:016x} address 0x{:016x}",
+        "FAULT: {} (vector {}, error 0x{:x}) at rip 0x{:016x} address 0x{:016x} rsp 0x{:016x} code 0x{:016x} last call {}",
         vector_name(frame.vector),
         frame.vector,
         frame.error,
         frame.rip,
-        fault_address()
+        fault_address(),
+        frame.rsp,
+        fault_bytes(frame.rip),
+        unsafe { crate::syscall::LAST }
     ));
     loop {
         unsafe {

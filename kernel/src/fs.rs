@@ -8,6 +8,8 @@
 use crate::disk;
 
 const SUPERBLOCK_LBA: u32 = 201;
+/// The directory takes two sectors; the first one holds the magic and the count.
+const DIRECTORY_SECTORS: u32 = 2;
 const MAGIC: &[u8; 4] = b"ZFS1";
 const NAME_SIZE: usize = 16;
 const ENTRY_SIZE: usize = 32;
@@ -19,6 +21,8 @@ pub const ROOT_INDEX: usize = usize::MAX;
 pub const ROOT_ID: u32 = ROOT;
 /// A directory entry's kind; a file is 0.
 const KIND_DIRECTORY: u32 = 1;
+/// A link: the entry's data is the path it stands for.
+const KIND_SYMLINK: u32 = 2;
 pub const MAX_FILES: usize = 20;
 /// The largest program the loader can hold. A static busybox is around a
 /// megabyte, so this is well above what the loader needed before.
@@ -49,6 +53,10 @@ impl File {
         self.kind == KIND_DIRECTORY
     }
 
+    pub fn is_link(&self) -> bool {
+        self.kind == KIND_SYMLINK
+    }
+
     pub fn name(&self) -> &str {
         core::str::from_utf8(&self.name[..self.name_len]).unwrap_or("?")
     }
@@ -59,7 +67,12 @@ static mut COUNT: usize = 0;
 
 /// Reads the superblock and the directory. Returns how many files there are.
 pub fn mount() -> Result<usize, &'static str> {
-    let superblock = disk::read_sector(SUPERBLOCK_LBA)?;
+    let mut superblock = [0u8; disk::SECTOR_SIZE * DIRECTORY_SECTORS as usize];
+    for index in 0..DIRECTORY_SECTORS {
+        let sector = disk::read_sector(SUPERBLOCK_LBA + index)?;
+        let at = index as usize * disk::SECTOR_SIZE;
+        superblock[at..at + disk::SECTOR_SIZE].copy_from_slice(&sector);
+    }
     if &superblock[0..4] != MAGIC {
         return Err("no filesystem on the disk");
     }
@@ -119,7 +132,18 @@ pub fn resolve(path: &str) -> Option<usize> {
         if part.is_empty() || part == "." {
             continue;
         }
-        let index = find_in(part, parent)?;
+        let mut index = find_in(part, parent)?;
+        // A link is not a place: what it names is.
+        let mut hops = 0;
+        while let Some(entry) = get(index) {
+            if !entry.is_link() || hops == 4 {
+                break;
+            }
+            hops += 1;
+            let target = read_all(entry).ok()?;
+            let target = core::str::from_utf8(target).ok()?;
+            index = resolve(target)?;
+        }
         parent = index as u32;
         found = Some(index);
     }
@@ -250,7 +274,12 @@ pub fn write(index: usize, offset: usize, bytes: &[u8]) -> Result<usize, &'stati
 
 /// Writes the directory sector back, so a changed size survives a reboot.
 fn save_directory() -> Result<(), &'static str> {
-    let mut superblock = disk::read_sector(SUPERBLOCK_LBA)?;
+    let mut superblock = [0u8; disk::SECTOR_SIZE * DIRECTORY_SECTORS as usize];
+    for sector_index in 0..DIRECTORY_SECTORS {
+        let sector = disk::read_sector(SUPERBLOCK_LBA + sector_index)?;
+        let at = sector_index as usize * disk::SECTOR_SIZE;
+        superblock[at..at + disk::SECTOR_SIZE].copy_from_slice(&sector);
+    }
     for index in 0..unsafe { COUNT } {
         let Some(file) = get(index) else { continue };
         let base = 8 + index * ENTRY_SIZE;
@@ -261,7 +290,13 @@ fn save_directory() -> Result<(), &'static str> {
         superblock[base + NAME_SIZE + 12..base + NAME_SIZE + 16]
             .copy_from_slice(&file.kind.to_le_bytes());
     }
-    disk::write_sector(SUPERBLOCK_LBA, &superblock)
+    for sector_index in 0..DIRECTORY_SECTORS {
+        let at = sector_index as usize * disk::SECTOR_SIZE;
+        let mut sector = [0u8; disk::SECTOR_SIZE];
+        sector.copy_from_slice(&superblock[at..at + disk::SECTOR_SIZE]);
+        disk::write_sector(SUPERBLOCK_LBA + sector_index, &sector)?;
+    }
+    Ok(())
 }
 
 /// Reads a file's contents into a fixed buffer.
