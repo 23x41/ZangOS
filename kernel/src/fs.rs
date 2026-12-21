@@ -303,7 +303,7 @@ pub fn remove(index: usize) -> Result<(), &'static str> {
         // everything after the hole moves down by one.
         for at in 0..COUNT {
             let entry = files.add(at);
-            if (*entry).parent > index as u32 {
+            if (*entry).parent != ROOT_ID && (*entry).parent > index as u32 {
                 (*entry).parent -= 1;
             }
         }

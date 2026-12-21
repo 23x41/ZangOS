@@ -40,6 +40,8 @@ pub const SYS_CHDIR: u64 = 80;
 pub const SYS_MKDIR: u64 = 83;
 pub const SYS_RMDIR: u64 = 84;
 pub const SYS_UNLINK: u64 = 87;
+pub const SYS_MKDIRAT: u64 = 258;
+pub const SYS_UNLINKAT: u64 = 263;
 pub const SYS_GETTIMEOFDAY: u64 = 96;
 pub const SYS_NEWFSTATAT: u64 = 262;
 pub const SYS_CLOCK_GETTIME: u64 = 228;
@@ -196,6 +198,8 @@ pub fn dispatch(number: u64, context: &mut crate::process::Context) -> u64 {
         SYS_CHDIR => chdir(first as *const u8) as u64,
         SYS_MKDIR => make_directory(first as *const u8) as u64,
         SYS_RMDIR | SYS_UNLINK => remove_entry(first as *const u8) as u64,
+        SYS_MKDIRAT => make_directory(second as *const u8) as u64,
+        SYS_UNLINKAT => remove_entry(second as *const u8) as u64,
         SYS_GETTIMEOFDAY => gettimeofday(first as *mut u8),
         SYS_CLOCK_GETTIME => clock_gettime(second as *mut u8),
         SYS_GETDENTS64 => getdents64(first, second as *mut u8, third as usize) as u64,

@@ -47,6 +47,9 @@ DIRECTORIES = [
             ("ls", b"/busybox", KIND_SYMLINK),
             ("cat", b"/busybox", KIND_SYMLINK),
             ("echo", b"/busybox", KIND_SYMLINK),
+            ("mkdir", b"/busybox", KIND_SYMLINK),
+            ("rmdir", b"/busybox", KIND_SYMLINK),
+            ("rm", b"/busybox", KIND_SYMLINK),
         ],
     ),
 ]
