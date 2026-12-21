@@ -33,8 +33,20 @@ fn print(text: &[u8]) {
     }
 }
 
+// The kernel starts a program with the stack pointer on a 16-byte boundary, as
+// the ABI says: argc sits there. Rust expects to be called instead, so this
+// entry lines the stack up and calls the real start.
+core::arch::global_asm!(
+    ".section .text",
+    ".globl _start",
+    "_start:",
+    "and rsp, -16",
+    "call program_main",
+    "hlt",
+);
+
 #[no_mangle]
-pub extern "C" fn _start() -> ! {
+pub extern "C" fn program_main() -> ! {
     // Touch the whole array so it has to be there, and count what is not 'z'.
     let mut wrong = 0u64;
     let data = unsafe { core::slice::from_raw_parts(core::ptr::addr_of!(DATA) as *const u8, SIZE) };

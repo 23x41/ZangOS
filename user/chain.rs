@@ -27,8 +27,20 @@ unsafe fn syscall3(number: u64, first: u64, second: u64, third: u64) -> i64 {
     result
 }
 
+// The kernel starts a program with the stack pointer on a 16-byte boundary, as
+// the ABI says: argc sits there. Rust expects to be called instead, so this
+// entry lines the stack up and calls the real start.
+core::arch::global_asm!(
+    ".section .text",
+    ".globl _start",
+    "_start:",
+    "and rsp, -16",
+    "call program_main",
+    "hlt",
+);
+
 #[no_mangle]
-pub extern "C" fn _start() -> ! {
+pub extern "C" fn program_main() -> ! {
     unsafe {
         syscall3(1, 1, MESSAGE.as_ptr() as u64, MESSAGE.len() as u64);
         syscall3(59, PATH.as_ptr() as u64, 0, PATH.len() as u64);

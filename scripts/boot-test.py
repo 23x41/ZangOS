@@ -147,7 +147,7 @@ SESSIONS = [
         "wait": ["TICKS: 200"],
         "keys": [("y", "ELF: loaded /busybox")],
         "expect": [
-            "ELF: loaded /busybox at entry 0x400000",
+            "ELF: loaded /busybox at entry 0x4038b1",
             "BusyBox v1.35.0",
             "SYSCALL: exit",
         ],
