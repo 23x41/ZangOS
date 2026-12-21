@@ -218,10 +218,13 @@ SESSIONS = [
             "l", "s", "spc", "slash", "d", "o", "c", "s", "ret",
             "c", "a", "t", "spc", "slash", "d", "o", "c", "s", "slash",
             "r", "e", "a", "d", "m", "e", "dot", "t", "x", "t", "ret",
+            # Then a command that waits for the keyboard, and Ctrl-C at it.
+            "c", "a", "t", "ret", "ctrl-c",
         ],
         "expect": [
             "readme.txt",
             "docs/readme.txt: a file in a directory",
+            "SIGNAL: interrupt, process 2 ends",
         ],
         # Two commands in one session, typed at the keyboard, with the shell
         # asking for the terminal and for what is readable before each read.

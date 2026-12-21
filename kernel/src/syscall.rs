@@ -88,6 +88,9 @@ pub static mut LAST: u64 = u64::MAX;
 /// Handles one call. The arguments are the program's registers, in the Linux
 /// order: rdi, rsi, rdx, r10, r8, r9.
 pub fn dispatch(number: u64, context: &mut crate::process::Context) -> u64 {
+    // An interrupt typed at the terminal ends the program in front of it,
+    // whether it was waiting for a key or running.
+    crate::console::interrupt_now();
     unsafe {
         core::ptr::write(core::ptr::addr_of_mut!(LAST), number);
     }

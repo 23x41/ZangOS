@@ -16,6 +16,8 @@ const ENTER: u8 = 0x1c;
 const BACKSPACE: u8 = 0x0e;
 const LEFT_SHIFT: u8 = 0x2a;
 const RIGHT_SHIFT: u8 = 0x36;
+const LEFT_CTRL: u8 = 0x1d;
+const C: u8 = 0x2e;
 
 struct Console {
     bytes: [u8; LINE_MAX],
@@ -25,6 +27,8 @@ struct Console {
     canonical: bool,
     echo: bool,
     shift: bool,
+    control: bool,
+    interrupt: bool,
 }
 
 static mut CONSOLE: Console = Console {
@@ -35,6 +39,8 @@ static mut CONSOLE: Console = Console {
     canonical: true,
     echo: true,
     shift: false,
+    control: false,
+    interrupt: false,
 };
 
 /// Whether the program wants a line at a time and its characters echoed, as
@@ -51,7 +57,7 @@ pub fn set_mode(canonical: bool, echo: bool) {
 /// until there is something to return: the program waits on the keyboard.
 pub fn read(buffer: *mut u8, count: usize) -> i64 {
     loop {
-        poll();
+        interrupt_now();
         let console = unsafe { &mut *core::ptr::addr_of_mut!(CONSOLE) };
         if console.complete {
             let available = console.length - console.taken;
@@ -78,6 +84,23 @@ pub fn read(buffer: *mut u8, count: usize) -> i64 {
     }
 }
 
+/// Ends the program in front of the terminal if an interrupt was typed, the way
+/// the default action of a signal does: the program never sees the character,
+/// and the shell that started it gets its exit status.
+pub fn interrupt_now() {
+    poll();
+    let console = unsafe { &mut *core::ptr::addr_of_mut!(CONSOLE) };
+    if !console.interrupt {
+        return;
+    }
+    console.interrupt = false;
+    crate::print_line(&format_args!(
+        "SIGNAL: interrupt, process {} ends",
+        crate::process::current()
+    ));
+    crate::process::exit(130)
+}
+
 /// Whether a program can read something right now without waiting.
 pub fn available() -> bool {
     poll();
@@ -92,7 +115,17 @@ pub fn poll() {
         match scancode {
             LEFT_SHIFT | RIGHT_SHIFT => console.shift = true,
             0xaa | 0xb6 => console.shift = false,
+            LEFT_CTRL => console.control = true,
+            0x9d => console.control = false,
             _ if scancode & 0x80 != 0 => {}
+            // Ctrl-C is the interrupt: the terminal never hands the character
+            // to the program, it signals the job in front of it.
+            C if console.control => {
+                console.interrupt = true;
+                if console.echo {
+                    write(b"^C\n");
+                }
+            }
             BACKSPACE => {
                 if console.canonical {
                     if console.length > console.taken {
