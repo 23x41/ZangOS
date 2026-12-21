@@ -258,7 +258,22 @@ pub fn write(index: usize, offset: usize, bytes: &[u8]) -> Result<usize, &'stati
         let mut sector = disk::read_sector(file.lba + sector_index as u32)?;
         let room = (disk::SECTOR_SIZE - inside).min(take - written);
         sector[inside..inside + room].copy_from_slice(&bytes[written..written + room]);
-        disk::write_sector(file.lba + sector_index as u32, &sector)?;
+        // A drive that is busy when it is asked to write says so once in a
+        // while. That is not a full disk, so the write is tried again before it
+        // is called a failure - a failed write here reads back as a shorter
+        // file and looks like a lost byte rather than a busy drive.
+        let mut attempts = 0;
+        loop {
+            match disk::write_sector(file.lba + sector_index as u32, &sector) {
+                Ok(()) => break,
+                Err(reason) => {
+                    attempts += 1;
+                    if attempts == 4 {
+                        return Err(reason);
+                    }
+                }
+            }
+        }
         written += room;
     }
     let end = offset + written;
