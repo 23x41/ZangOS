@@ -16,6 +16,13 @@ file in the kernel with a `target_arch` condition.
 The boot page tables and the `PageTable` type are in `arch/x86_64/paging.rs`,
 because a page table is a shape the instruction set defines.
 
+### `abi` - the system-call numbers and where the arguments arrive
+
+- The `SYS_*` numbers the kernel dispatches on, and
+  `arguments(&Context) -> [u64; 6]`: the register each argument arrives in, in
+  order. `kernel/src/syscall.rs` holds no number and no register name of its
+  own; it asks this module.
+
 ### `context` - the saved registers
 
 - `Context`, a `#[repr(C)]`, `Copy` struct of the registers a program comes back
@@ -50,6 +57,13 @@ because a page table is a shape the instruction set defines.
 - `push(scancode)`, `pop() -> Option<u8>`, `name(scancode) -> Name` and
   `Name::is(u8)`: the kernel's only keyboard is the one the boot test types on.
   A port needs to deliver a byte per key and say whether it is a letter.
+
+### `stack` - the stack a program starts on
+
+- `TOP`, `build(&Space, &Start, &[&str]) -> u64` and `Start`: the initial stack
+  a program reads at its entry point (`argc`, `argv`, `envp`, the auxiliary
+  vector with the program headers, page size and entry). The layout is the
+  machine ABI's, so it lives with the machine.
 
 ### `paging` - one address space per process
 
@@ -105,9 +119,11 @@ places a second architecture would have to look at:
   start: `argc`, `argv`, `envp`, `auxv` and the `AT_*` entries, with the pointer
   the ABI names in the registers. It is Linux-generic but not
   architecture-generic.
-- **`kernel/src/elf.rs`** loads a 64-bit ELF and honours `PT_LOAD` and the
-  interpreter segment. That is architecture-neutral, but it assumes 64-bit
-  pointers throughout the kernel.
+- **The ELF loader** asks the arch layer which class of file the machine runs
+  (`arch::ELF_CLASS`) and how many bytes a pointer takes (`arch::POINTER_BYTES`),
+  and refuses anything else. What is still assumed is that the rest of the
+  kernel, and every structure it builds for a program, uses the same pointer
+  width.
 - **The device drivers in `kernel/src/drivers/`** (the ATA disk, the COM1 serial
   port and the 0xB8000 text buffer) are the only code outside `arch/` that
   touches a port, and they reach it through `crate::arch::port`. They are not in
