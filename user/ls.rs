@@ -105,8 +105,20 @@ fn list(path: &[u8], label: &[u8]) -> i64 {
     total
 }
 
+// The kernel starts a program with the stack pointer on a 16-byte boundary, as
+// the ABI says: argc sits there. Rust expects to be called instead, so this
+// entry lines the stack up and calls the real start.
+core::arch::global_asm!(
+    ".section .text",
+    ".globl _start",
+    "_start:",
+    "and rsp, -16",
+    "call program_main",
+    "hlt",
+);
+
 #[no_mangle]
-pub extern "C" fn _start() -> ! {
+pub extern "C" fn program_main() -> ! {
     let docs = list(DOCS, b"ls: /docs");
     let root = list(ROOT, b"ls: /");
     if docs == 1 && root > 10 {

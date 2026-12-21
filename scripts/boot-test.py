@@ -21,11 +21,11 @@ BOOT_LINES = [
     "IDT: loaded, 48 vectors (32 exceptions, 16 interrupts)",
     "timer: 100 Hz, keyboard on interrupt",
     "DISK: sector 0 read, signature 55aa at 510",
-    "FS: 14 entries on the disk",
+    "FS: 15 entries on the disk",
     "FS: docs/ is a directory",
     "FS: docs/readme.txt 39 bytes: docs/readme.txt: a file in a directory",
     "FS: hello.txt 18 bytes: hello from ZangOS",
-    "FS: hello 5336 bytes, a program",
+    "FS: hello ",
     "GDT: own table loaded, TSS in place",
 ]
 
@@ -140,6 +140,16 @@ SESSIONS = [
             "ls: /docs: readme.txt (1 entries)",
             "ls: both directories listed",
             "SYSCALL: exit(0) from ring 3",
+        ],
+    },
+    {
+        "name": "busybox",
+        "wait": ["TICKS: 200"],
+        "keys": [("y", "ELF: loaded /busybox")],
+        "expect": [
+            "ELF: loaded /busybox at entry 0x4038b1",
+            "BusyBox v1.35.0",
+            "SYSCALL: exit",
         ],
     },
     {

@@ -3,6 +3,28 @@
 Each entry says what was proven and the command that proves it. Anything not listed here does not
 work yet.
 
+## 2026-12-21 — M6a, a real busybox runs
+
+The first program here that is not ours: static busybox 1.35.0, built against musl, 1.1 MB, fetched
+by `scripts/fetch-busybox.py` from a pinned URL and checked against its sha256 so a change upstream
+fails the build instead of quietly changing the test.
+
+- The loader's 4 MiB buffer and the 8 MiB window were the two things standing in the way; both are
+  in place, and the binary's segments (0x400000 and 0x711fe0) fit inside the window.
+- A program is now started with a real stack: argc, argv, an empty environment and the auxiliary
+  vector a C library reads (AT_PHDR, AT_PHENT, AT_PHNUM, AT_PAGESZ, AT_ENTRY, AT_RANDOM, AT_EXECFN
+  and the ids), with the stack pointer on a 16-byte boundary as the ABI says. Before this, argc was
+  zero and argv was null, and busybox died on its first dereference.
+- `arch_prctl` sets and reads the FS base, which is where a static musl program keeps its thread
+  pointer. Answering it without doing anything sent the first thread-local access to address zero.
+- A page fault now reports the address it was about, not only the instruction pointer.
+
+Proven by: `./x test` (the `busybox` session types `y`; `/busybox` prints its version banner and the
+list of applets it carries, then exits cleanly with `exit_group(0)`).
+
+Not built yet: busybox runs with no arguments, so it prints its applet list rather than running an
+applet; nothing passes arguments to a program yet.
+
 ## 2026-12-21 — M5b, listing a directory
 
 A program can read a directory as a list, the way Linux does.

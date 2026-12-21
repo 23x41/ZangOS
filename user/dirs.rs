@@ -33,8 +33,20 @@ fn print(text: &[u8]) {
     }
 }
 
+// The kernel starts a program with the stack pointer on a 16-byte boundary, as
+// the ABI says: argc sits there. Rust expects to be called instead, so this
+// entry lines the stack up and calls the real start.
+core::arch::global_asm!(
+    ".section .text",
+    ".globl _start",
+    "_start:",
+    "and rsp, -16",
+    "call program_main",
+    "hlt",
+);
+
 #[no_mangle]
-pub extern "C" fn _start() -> ! {
+pub extern "C" fn program_main() -> ! {
     let fd = unsafe { syscall3(2, PATH.as_ptr() as u64, 0, PATH.len() as u64) };
     if fd < 0 {
         print(b"dirs: open /docs/readme.txt failed\n");

@@ -106,7 +106,8 @@ pub fn dispatch(number: u64, context: &mut crate::process::Context) -> u64 {
         SYS_IOCTL => ENOTTY as u64,
         SYS_GETUID | SYS_GETGID | SYS_GETEUID | SYS_GETEGID => 0,
         SYS_GETTID | SYS_SET_TID_ADDRESS => crate::process::current(),
-        SYS_RT_SIGACTION | SYS_RT_SIGPROCMASK | SYS_ARCH_PRCTL | SYS_SET_ROBUST_LIST => 0,
+        SYS_ARCH_PRCTL => arch_prctl(first, second),
+        SYS_RT_SIGACTION | SYS_RT_SIGPROCMASK | SYS_SET_ROBUST_LIST => 0,
         SYS_EXIT_GROUP => {
             crate::print_line(&format_args!("SYSCALL: exit_group({}) from ring 3", first));
             crate::process::exit(first as i64)
@@ -139,10 +140,23 @@ fn execve(path: *const u8, length: usize) -> u64 {
         return ENOENT as u64;
     };
     match crate::elf::load(index, &crate::process::space()) {
-        Ok(entry) => {
+        Ok(loaded) => {
             reset();
-            crate::print_line(&format_args!("EXEC: {} at entry 0x{:x}", name, entry));
-            crate::usermode::enter_at(entry)
+            crate::print_line(&format_args!(
+                "EXEC: {} at entry 0x{:x}",
+                name, loaded.entry
+            ));
+            let stack = crate::stack::build(
+                None,
+                &crate::stack::Start {
+                    entry: loaded.entry,
+                    phdr: loaded.phdr,
+                    phentsize: loaded.phentsize,
+                    phnum: loaded.phnum,
+                    name,
+                },
+            );
+            crate::usermode::enter_at(loaded.entry, stack)
         }
         Err(reason) => {
             crate::print_line(&format_args!("EXEC: {}", reason));
@@ -195,6 +209,19 @@ fn write_file(fd: u64, buffer: *const u8, count: usize) -> i64 {
             }
             Err(_) => EINVAL,
         }
+    }
+}
+
+/// The thread pointer a static C library sets before it runs. Linux's codes:
+/// 0x1001 reads the FS base, 0x1002 sets it.
+fn arch_prctl(code: u64, address: u64) -> u64 {
+    match code {
+        0x1002 => {
+            crate::usermode::set_fs_base(address);
+            0
+        }
+        0x1001 => crate::usermode::fs_base(),
+        _ => EINVAL as u64,
     }
 }
 
