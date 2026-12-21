@@ -58,6 +58,10 @@ case "${1:-build}" in
         image
         python3 scripts/boot-test.py "$IMAGE" artifacts
         ;;
+    tree)
+        # How far this tree is from Linux 7.3.10's, level by level.
+        python3 scripts/tree-check.py "$@"
+        ;;
     fmt)
         if [ "${2:-}" = "--check" ]; then
             cargo fmt --all -- --check
@@ -74,7 +78,7 @@ case "${1:-build}" in
         rm -rf artifacts
         ;;
     *)
-        echo "usage: ./x {build|image|run|test|fmt [--check]|clippy|clean}" >&2
+        echo "usage: ./x {build|image|run|test|tree|fmt [--check]|clippy|clean}" >&2
         exit 2
         ;;
 esac
