@@ -129,12 +129,11 @@ because a page table is a shape the instruction set defines.
 The split is honest about the machine, not about the ABI, and these are the
 places a second architecture would have to look at:
 
-- **The system-call numbers and arguments are the Linux x86_64 ABI.**
-  `kernel/src/syscall.rs` dispatches on the x86_64 numbers (`read` is 0, `write`
-  is 1, `mkdir` is 83) and reads its arguments out of `Context`'s registers. A
-  port to a machine Linux numbers differently needs a translation table, not
-  just a new folder. The number constants live at the top of `syscall.rs` and are
-  not behind the arch interface.
+- **The system-call numbers are the machine's ABI**, and they come from the arch
+  layer: `arch/x86_64/include/abi.rs` holds the numbers (`read` is 0, `write` is
+  1, `mkdir` is 83) and `arguments(&Context)` says which register each argument
+  arrives in. `kernel/src/syscall.rs` names neither. A machine that numbers its
+  calls differently supplies its own `abi` module.
 - **The initial stack layout in `kernel/src/stack.rs`** is the Linux process
   start: `argc`, `argv`, `envp`, `auxv` and the `AT_*` entries, with the pointer
   the ABI names in the registers. It is Linux-generic but not

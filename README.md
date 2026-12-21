@@ -9,7 +9,7 @@ instead of guessing.
 
 (Zang, ज़ंग, is the word for rust. The name is the language, not a claim about the kernel.)
 
-## What "Linux LTS as the target" means here
+## What "the current Linux stable as the target" means here
 
 - **Linux is the specification, not the source.** The system-call ABI, the userspace contract, the
   ELF and program-loading format, and the behaviour programs expect from a kernel are what we build
