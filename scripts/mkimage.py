@@ -27,6 +27,9 @@ KIND_DIRECTORY = 1
 KIND_SYMLINK = 2
 # The directory is two sectors, so there is room for the files and the links.
 DIRECTORY_BYTES = 2 * SECTOR
+# Sectors after the last file that belong to no file, for files a program
+# creates while the system is running.
+SPARE_SECTORS = 64
 FILES = [
     ("hello.txt", b"hello from ZangOS\n"),
     ("motd.txt", b"ZangOS 0.1 - read from the disk, not baked into the kernel\n"),
@@ -90,6 +93,9 @@ def add_filesystem(image: bytearray) -> int:
         image.extend(contents)
         sectors = max(1, -(-len(contents) // SECTOR))
         image.extend(b"\0" * (sectors * SECTOR - len(contents)))
+    # Room to grow: sectors that belong to no file, so a program can create one
+    # at run time. Without this the disk ends where the last file ends.
+    image.extend(b"\0" * (SPARE_SECTORS * SECTOR))
     return len(entries)
 
 
