@@ -33,6 +33,15 @@ jobs:
 
       - name: Install QEMU
         run: |
+          # The runner image carries third-party apt sources, and one of them
+          # answering with a 403 fails the whole update and takes the install
+          # with it. QEMU comes from Ubuntu's own repositories, so a source that
+          # is not Ubuntu's is turned off rather than allowed to block this.
+          sudo sh -c 'for f in /etc/apt/sources.list.d/*; do
+            case "$f" in
+              *.list|*.sources) grep -qi "ubuntu.com" "$f" || rm -f "$f" ;;
+            esac
+          done'
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends qemu-system-x86
 
@@ -41,6 +50,15 @@ jobs:
 
       - name: Clippy
         run: ./x clippy
+
+      # A report, not a gate: most of Linux's tree is not here yet, so this
+      # says how far the layout has come instead of failing the build.
+      - name: Tree against Linux 7.3.10
+        continue-on-error: true
+        run: |
+          curl -fsSL https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-7.3.10.tar.xz \
+            | tar -tJf - > /tmp/linux-tree.txt
+          ./x tree --gap --listing /tmp/linux-tree.txt
 
       - name: Boot in QEMU and read a key
         run: ./x test
