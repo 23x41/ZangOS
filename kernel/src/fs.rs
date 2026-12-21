@@ -591,7 +591,21 @@ fn save_directory() -> Result<(), &'static str> {
         let at = sector_index as usize * disk::SECTOR_SIZE;
         let mut sector = [0u8; disk::SECTOR_SIZE];
         sector.copy_from_slice(&superblock[at..at + disk::SECTOR_SIZE]);
-        disk::write_sector(SUPERBLOCK_LBA + sector_index, &sector)?;
+        // A drive that is busy when it is asked says so once in a while. The
+        // directory is the one thing that must not be lost, so it is written
+        // again before it is called a failure.
+        let mut attempts = 0;
+        loop {
+            match disk::write_sector(SUPERBLOCK_LBA + sector_index, &sector) {
+                Ok(()) => break,
+                Err(reason) => {
+                    attempts += 1;
+                    if attempts == 4 {
+                        return Err(reason);
+                    }
+                }
+            }
+        }
     }
     Ok(())
 }

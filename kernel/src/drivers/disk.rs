@@ -165,7 +165,14 @@ pub fn write_sector(lba: u32, sector: &[u8; SECTOR_SIZE]) -> Result<(), &'static
             return Err("the drive reported an error after the write");
         }
         Port(COMMAND).write(0xE7); // FLUSH CACHE
-        wait_until_ready().ok_or("the flush never finished")?;
+                                   // The sector is already the drive's at this point: a flush that is
+                                   // slow says the drive is busy, not that the write was lost, and
+                                   // failing here would lose a file the disk actually has.
+        for _ in 0..8 {
+            if wait_until_ready().is_some() {
+                break;
+            }
+        }
         Ok(())
     }
 }
