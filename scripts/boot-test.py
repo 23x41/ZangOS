@@ -307,7 +307,7 @@ SESSIONS = [
         "wait": ["TICKS: 200"],
         "keys": [("q", "ELF: loaded /busybox")],
         "type": [
-            "c", "a", "t", "ret",
+            "slash", "p", "l", "a", "i", "n", "ret",
             "ctrl-z",
             "f", "g", "ret",
             "ctrl-c",
