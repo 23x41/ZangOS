@@ -34,6 +34,12 @@ fn print(text: &[u8]) {
 
 fn print_number(label: &[u8], value: i64) {
     print(label);
+    // A failed call comes back negative, and a negative number printed without
+    // its sign reads as a small positive one: that is how a failed write once
+    // looked like "wrote 22" instead of -22.
+    if value < 0 {
+        print(b"-");
+    }
     let mut digits = [0u8; 20];
     let mut at = 20;
     let mut left = if value < 0 { -value } else { value } as u64;

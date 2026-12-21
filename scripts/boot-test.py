@@ -369,11 +369,16 @@ SESSIONS = [
             "l", "s", "ret",
             "c", "a", "t", "spc", "r", "e", "a", "d", "m", "e", "dot",
             "t", "x", "t", "ret",
+            # And back up out of it: a listing from the top shows motd.txt,
+            # which is not in the directory below.
+            "c", "d", "spc", "dot", "dot", "ret",
+            "l", "s", "ret",
         ],
         "expect": [
             "/docs",
             "readme.txt",
             "docs/readme.txt: a file in a directory",
+            "motd.txt",
         ],
         "absent": [
             "unknown number",
