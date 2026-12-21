@@ -5,11 +5,12 @@
 //! the sectors after it. The image builder writes it; the kernel reads it and
 //! can write a file's sectors back.
 
-use crate::drivers::disk;
+use crate::disk;
 
 const SUPERBLOCK_LBA: u32 = 201;
-/// The directory takes two sectors; the first one holds the magic and the count.
-const DIRECTORY_SECTORS: u32 = 2;
+/// The directory takes four sectors; the first one holds the magic and the
+/// count, and the rest hold the entries.
+const DIRECTORY_SECTORS: u32 = 4;
 const MAGIC: &[u8; 4] = b"ZFS1";
 const NAME_SIZE: usize = 16;
 const ENTRY_SIZE: usize = 32;
@@ -178,7 +179,7 @@ pub fn resolve_in(path: &str, start: u32) -> Option<usize> {
 }
 
 /// Finds a name in one directory.
-fn find_in(name: &str, parent: u32) -> Option<usize> {
+pub fn find_in(name: &str, parent: u32) -> Option<usize> {
     for index in 0..unsafe { COUNT } {
         let file = get(index)?;
         if file.parent == parent && file.name() == name {
@@ -414,6 +415,16 @@ pub fn rename(index: usize, name: &str, parent: u32) -> Result<(), &'static str>
         (*entry).parent = parent;
     }
     save_directory()
+}
+
+/// Makes a link: an entry whose contents are the path it stands for.
+pub fn symlink(target: &str, name: &str, parent: u32) -> Result<usize, &'static str> {
+    if target.is_empty() || target.len() >= disk::SECTOR_SIZE {
+        return Err("the target does not fit");
+    }
+    let index = create(name, parent, KIND_SYMLINK)?;
+    write(index, 0, target.as_bytes())?;
+    Ok(index)
 }
 
 /// Empties a file, for a program that opens it to write it again.
