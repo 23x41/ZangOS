@@ -10,7 +10,14 @@ const PT_LOAD: u32 = 1;
 const ET_EXEC: u16 = 2;
 
 /// Loads a program into a process's window and returns its entry point.
-pub fn load(index: usize, space: &crate::paging::Space) -> Result<u64, &'static str> {
+pub struct Loaded {
+    pub entry: u64,
+    pub phdr: u64,
+    pub phentsize: u64,
+    pub phnum: u64,
+}
+
+pub fn load(index: usize, space: &crate::paging::Space) -> Result<Loaded, &'static str> {
     let file = fs::get(index).ok_or("no such file")?;
     let image = fs::read_all(file)?;
     if image.len() < 64 || &image[0..4] != b"\x7fELF" || image[4] != 2 {
@@ -21,6 +28,7 @@ pub fn load(index: usize, space: &crate::paging::Space) -> Result<u64, &'static 
     }
     let entry = double(image, 24);
     let table = double(image, 32) as usize;
+    let mut phdr = crate::paging::WINDOW + table as u64;
     let entry_size = half(image, 54) as usize;
     let count = half(image, 56) as usize;
 
@@ -44,6 +52,11 @@ pub fn load(index: usize, space: &crate::paging::Space) -> Result<u64, &'static 
             // need once it is running.
             continue;
         }
+        if offset <= table && table < offset + file_size {
+            // The program headers live in this segment, and this is where the
+            // program will find them.
+            phdr = address + (table - offset) as u64;
+        }
         let physical = crate::paging::physical(space, address);
         unsafe {
             let target = physical as *mut u8;
@@ -57,7 +70,12 @@ pub fn load(index: usize, space: &crate::paging::Space) -> Result<u64, &'static 
             }
         }
     }
-    Ok(entry)
+    Ok(Loaded {
+        entry,
+        phdr,
+        phentsize: entry_size as u64,
+        phnum: count as u64,
+    })
 }
 
 fn half(image: &[u8], at: usize) -> u16 {

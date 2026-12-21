@@ -35,12 +35,12 @@ pub fn enter(space: &crate::paging::Space) -> ! {
             core::ptr::write_volatile(stack.add(index), 0);
         }
     }
-    enter_at(PROGRAM)
+    enter_at(PROGRAM, STACK_TOP)
 }
 
 /// Jumps to `entry` in ring 3. Nothing is placed for the program: it is already
 /// in memory, put there by the ELF loader.
-pub fn enter_at(entry: u64) -> ! {
+pub fn enter_at(entry: u64, stack: u64) -> ! {
     unsafe {
         asm!(
             "push {ss}",
@@ -50,7 +50,7 @@ pub fn enter_at(entry: u64) -> ! {
             "push {rip}",
             "iretq",
             ss = in(reg) (crate::gdt::USER_DATA | 3) as u64,
-            rsp = in(reg) STACK_TOP,
+            rsp = in(reg) stack,
             rflags = in(reg) 0x202u64,
             cs = in(reg) (crate::gdt::USER_CODE | 3) as u64,
             rip = in(reg) entry,

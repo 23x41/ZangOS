@@ -22,6 +22,7 @@ mod pic;
 mod port;
 mod process;
 mod serial;
+mod stack;
 mod syscall;
 mod timer;
 mod usermode;
@@ -172,7 +173,7 @@ pub extern "C" fn kmain() -> ! {
 }
 
 /// Builds a process, loads a program from the disk into it, and runs it.
-fn run_program(name: &str) -> ! {
+fn run_program(name: &'static str) -> ! {
     let Some(space) = paging::create() else {
         print_line(&format_args!("MEM: no room for a process"));
         halt();
@@ -181,14 +182,24 @@ fn run_program(name: &str) -> ! {
         .ok_or("no such program on the disk")
         .and_then(|index| elf::load(index, &space))
     {
-        Ok(entry) => {
+        Ok(loaded) => {
             print_line(&format_args!(
                 "ELF: loaded /{} at entry 0x{:x}, entering ring 3",
-                name, entry
+                name, loaded.entry
             ));
             process::start(space);
+            let stack = stack::build(
+                Some(&space),
+                &stack::Start {
+                    entry: loaded.entry,
+                    phdr: loaded.phdr,
+                    phentsize: loaded.phentsize,
+                    phnum: loaded.phnum,
+                    name,
+                },
+            );
             paging::enter(&space);
-            usermode::enter_at(entry)
+            usermode::enter_at(loaded.entry, stack)
         }
         Err(reason) => {
             print_line(&format_args!("ELF: {}", reason));

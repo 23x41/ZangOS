@@ -140,10 +140,23 @@ fn execve(path: *const u8, length: usize) -> u64 {
         return ENOENT as u64;
     };
     match crate::elf::load(index, &crate::process::space()) {
-        Ok(entry) => {
+        Ok(loaded) => {
             reset();
-            crate::print_line(&format_args!("EXEC: {} at entry 0x{:x}", name, entry));
-            crate::usermode::enter_at(entry)
+            crate::print_line(&format_args!(
+                "EXEC: {} at entry 0x{:x}",
+                name, loaded.entry
+            ));
+            let stack = crate::stack::build(
+                None,
+                &crate::stack::Start {
+                    entry: loaded.entry,
+                    phdr: loaded.phdr,
+                    phentsize: loaded.phentsize,
+                    phnum: loaded.phnum,
+                    name,
+                },
+            );
+            crate::usermode::enter_at(loaded.entry, stack)
         }
         Err(reason) => {
             crate::print_line(&format_args!("EXEC: {}", reason));
