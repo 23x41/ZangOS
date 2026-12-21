@@ -301,6 +301,28 @@ SESSIONS = [
         ],
     },
     {
+        # Job control: a command is typed, stopped with Ctrl-Z, the shell takes
+        # the terminal back and says so, then fg continues it and Ctrl-C ends it.
+        "name": "jobcontrol",
+        "wait": ["TICKS: 200"],
+        "keys": [("q", "ELF: loaded /busybox")],
+        "type": [
+            "slash", "p", "l", "a", "i", "n", "ret",
+            "ctrl-z",
+            "f", "g", "ret",
+            "ctrl-c",
+        ],
+        "expect": [
+            "SIGNAL: stop, process",
+            "Stopped",
+            "SIGNAL: interrupt",
+        ],
+        "absent": [
+            "unknown number",
+            "can't",
+        ],
+    },
+    {
         "name": "fault",
         "keys": [("f", "KEY: f")],
         "expect": ["FAULT: breakpoint (vector 3"],

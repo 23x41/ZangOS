@@ -60,6 +60,18 @@ struct Process {
     pid: u64,
     parent: u64,
     exited: bool,
+    /// A process the terminal stopped. It keeps its memory and its place; it
+    /// just does not get the machine until it is continued.
+    stopped: bool,
+    /// The base of this process's thread pointer. It lives in a register of the
+    /// machine, not in memory, so it is kept here and put back whenever the
+    /// machine is handed to this process - otherwise one program's thread
+    /// pointer follows another program into its own code.
+    fs_base: u64,
+    /// Whether the parent has already been told about this stop. A stop is
+    /// news once: a parent that asks again hears nothing new, the way it would
+    /// from any other system.
+    stop_reported: bool,
     status: i64,
     waiting: bool,
     waiting_on: u64,
@@ -89,6 +101,9 @@ const EMPTY: Process = Process {
     pid: 0,
     parent: 0,
     exited: false,
+    stopped: false,
+    fs_base: 0,
+    stop_reported: false,
     status: 0,
     waiting: false,
     waiting_on: 0,
@@ -155,6 +170,76 @@ pub fn current() -> u64 {
     unsafe { (*entry(running())).pid }
 }
 
+/// Stops a process the terminal asked to stop, and gives the machine away. A
+/// parent waiting for it gets the news, the way it gets an exit.
+pub fn stop(context: &Context, status: i64) -> ! {
+    let index = running();
+    let me = unsafe { *entry(index) };
+    unsafe {
+        (*entry(index)).stopped = true;
+        (*entry(index)).status = status;
+        (*entry(index)).context = *context;
+    }
+    for other in 0..MAX {
+        let parent = unsafe { *entry(other) };
+        if !parent.used || parent.pid != me.parent || !parent.waiting {
+            continue;
+        }
+        if parent.waiting_on != me.pid {
+            continue;
+        }
+
+        unsafe {
+            let at = paging::physical(&parent.space, parent.status_at);
+            // A stopped status is already in the shape a waiting parent reads:
+            // the signal above, 0x7f below. It is not an exit status, so it is
+            // not packed the way one is.
+            core::ptr::write_volatile(at as *mut i32, status as i32);
+            let back = entry(other);
+            (*back).waiting = false;
+            (*back).context.rax = me.pid;
+            CURRENT = other;
+            paging::enter(&parent.space);
+            crate::usermode::resume(&(*back).context)
+        }
+    }
+    block(context)
+}
+
+/// Remembers the thread pointer of the running process, so it survives a
+/// switch to another one.
+pub fn set_fs_base(base: u64) {
+    unsafe {
+        (*entry(running())).fs_base = base;
+    }
+    crate::usermode::set_fs_base(base);
+}
+
+/// Gives the machine to a process: its own thread pointer first, then its
+/// registers.
+pub fn resume_at(index: usize) -> ! {
+    let process = unsafe { *entry(index) };
+    crate::usermode::set_fs_base(process.fs_base);
+    crate::usermode::resume(&process.context)
+}
+
+/// Continues a stopped process, so it carries on where it was stopped.
+pub fn continue_process(pid: u64) {
+    for index in 0..MAX {
+        unsafe {
+            let process = entry(index);
+            if (*process).used && (*process).stopped && (pid == 0 || (*process).pid == pid) {
+                (*process).stopped = false;
+                (*process).stop_reported = false;
+                crate::print_line(&format_args!(
+                    "CONTINUE: process {} runs again",
+                    (*process).pid
+                ));
+            }
+        }
+    }
+}
+
 /// Stops the running process until something wakes it, and gives the machine to
 /// another one. It comes back at the system call it was making, which is how a
 /// program that is waiting for a pipe starts again.
@@ -171,7 +256,7 @@ pub fn block(context: &Context) -> ! {
                 CURRENT = index;
                 let next = *entry(index);
                 paging::enter(&next.space);
-                crate::usermode::resume(&next.context)
+                resume_at(index)
             }
         }
         // Nothing else can run: wait for the clock and look again.
@@ -294,6 +379,7 @@ pub fn fork(context: &Context) -> Result<u64, ()> {
             // A copy of a process has the same descriptors open as the one it
             // was copied from.
             fds: parent.fds,
+            fs_base: parent.fs_base,
             context: child_context,
             heap_top: parent.heap_top,
             mmap_top: parent.mmap_top,
@@ -308,7 +394,9 @@ pub fn fork(context: &Context) -> Result<u64, ()> {
 /// any child. If the child has already ended, its status is written to
 /// `status_at` and its pid comes back. If it has not run yet, the kernel gives
 /// it the machine and this call does not return here.
-pub fn wait(context: &Context, wanted: i64, status_at: u64) -> u64 {
+pub fn wait(context: &Context, wanted: i64, status_at: u64, options: u64) -> u64 {
+    // WNOHANG: ask, do not wait.
+    let no_hang = options & 1 != 0;
     let me = current();
     let mut found = None;
     for index in 0..MAX {
@@ -319,7 +407,7 @@ pub fn wait(context: &Context, wanted: i64, status_at: u64) -> u64 {
         if wanted > 0 && process.pid as i64 != wanted {
             continue;
         }
-        if process.exited {
+        if process.exited || process.stopped {
             found = Some(index);
             break;
         }
@@ -329,6 +417,32 @@ pub fn wait(context: &Context, wanted: i64, status_at: u64) -> u64 {
         return NO_CHILD;
     };
     let child = unsafe { *entry(index) };
+    if child.stopped {
+        if child.stop_reported {
+            // Already told: there is no more news about this stop.
+            if no_hang {
+                return 0;
+            }
+            unsafe {
+                let parent = entry(running());
+                (*parent).waiting = true;
+                (*parent).waiting_on = 0;
+                (*parent).context = *context;
+            }
+            block(context)
+        }
+        unsafe {
+            let parent = entry(running());
+            (*parent).waiting = false;
+            (*parent).waiting_on = 0;
+            core::ptr::write_volatile(status_at as *mut i32, child.status as i32);
+            (*entry(index)).stop_reported = true;
+        }
+        return child.pid;
+    }
+    if no_hang {
+        return 0;
+    }
     if child.exited {
         unsafe {
             let parent = entry(running());
@@ -347,7 +461,7 @@ pub fn wait(context: &Context, wanted: i64, status_at: u64) -> u64 {
         CURRENT = index;
         paging::enter(&child.space);
     }
-    crate::usermode::resume(&child.context)
+    resume_at(index)
 }
 
 /// Hands the machine to the next runnable process, if there is one. Called from
@@ -365,6 +479,8 @@ pub fn preempt(context: Context) -> Option<(Space, Context)> {
         CURRENT = index;
     }
     let process = unsafe { *entry(index) };
+    // The next process's thread pointer goes with it.
+    crate::usermode::set_fs_base(process.fs_base);
     Some((process.space, process.context))
 }
 
@@ -373,7 +489,7 @@ fn next_runnable(from: usize) -> Option<usize> {
     for step in 1..=MAX {
         let index = (from + step) % MAX;
         let process = unsafe { *entry(index) };
-        if process.used && !process.exited && !process.waiting {
+        if process.used && !process.exited && !process.waiting && !process.stopped {
             return Some(index);
         }
     }

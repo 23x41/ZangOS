@@ -14,6 +14,8 @@ const LINE_MAX: usize = 256;
 
 const ENTER: u8 = 0x1c;
 const SIGNAL_INTERRUPT: u64 = 2;
+const SIGNAL_STOP: u64 = 20;
+const Z: u8 = 0x2c;
 const BACKSPACE: u8 = 0x0e;
 const LEFT_SHIFT: u8 = 0x2a;
 const RIGHT_SHIFT: u8 = 0x36;
@@ -30,6 +32,7 @@ struct Console {
     shift: bool,
     control: bool,
     interrupt: bool,
+    stop: bool,
     escape: u8,
 }
 
@@ -43,6 +46,7 @@ static mut CONSOLE: Console = Console {
     shift: false,
     control: false,
     interrupt: false,
+    stop: false,
     escape: 0,
 };
 
@@ -60,6 +64,7 @@ pub fn set_mode(canonical: bool, echo: bool) {
 /// until there is something to return: the program waits on the keyboard.
 pub fn read(context: &mut crate::process::Context, buffer: *mut u8, count: usize) -> i64 {
     loop {
+        stop_now(context);
         interrupt_now(context);
         let console = unsafe { &mut *core::ptr::addr_of_mut!(CONSOLE) };
         if console.complete {
@@ -131,6 +136,38 @@ fn reply(bytes: &[u8]) {
 /// Ends the program in front of the terminal if an interrupt was typed, the way
 /// the default action of a signal does: the program never sees the character,
 /// and the shell that started it gets its exit status.
+/// Stops the program in front of the terminal if Ctrl-Z was typed, unless it
+/// asked to be called instead.
+pub fn stop_now(context: &mut crate::process::Context) {
+    poll();
+    let console = unsafe { &mut *core::ptr::addr_of_mut!(CONSOLE) };
+    if !console.stop {
+        return;
+    }
+    console.stop = false;
+    if let Some((handler, restorer)) = crate::process::handler(SIGNAL_STOP) {
+        crate::print_line(&format_args!(
+            "SIGNAL: stop, calling the handler in process {}",
+            crate::process::current()
+        ));
+        crate::process::set_interrupted(*context);
+        let at = context.rsp - 8;
+        unsafe { core::ptr::write_volatile(at as *mut u64, restorer) };
+        context.rsp = at;
+        context.rip = handler;
+        context.rdi = SIGNAL_STOP;
+        context.rax = 0;
+        unsafe { crate::usermode::resume_user(context) }
+    }
+    crate::print_line(&format_args!(
+        "SIGNAL: stop, process {} stops",
+        crate::process::current()
+    ));
+    // A stopped process is reported to its parent the way an exit is, with the
+    // status a stopped process has: the signal in the high byte and 0x7f below.
+    crate::process::stop(context, ((SIGNAL_STOP as i64) << 8) | 0x7f)
+}
+
 pub fn interrupt_now(context: &mut crate::process::Context) {
     poll();
     let console = unsafe { &mut *core::ptr::addr_of_mut!(CONSOLE) };
@@ -179,6 +216,14 @@ pub fn poll() {
             LEFT_CTRL => console.control = true,
             0x9d => console.control = false,
             _ if scancode & 0x80 != 0 => {}
+            // Ctrl-Z stops the job in front of the terminal, and Ctrl-C is the
+            // interrupt: neither character is handed to the program.
+            Z if console.control => {
+                console.stop = true;
+                if console.echo {
+                    write(b"^Z\n");
+                }
+            }
             // Ctrl-C is the interrupt: the terminal never hands the character
             // to the program, it signals the job in front of it.
             C if console.control => {

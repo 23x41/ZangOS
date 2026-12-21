@@ -125,8 +125,9 @@ pub fn dump_recent() {
 /// Handles one call. The arguments are the program's registers, in the Linux
 /// order: rdi, rsi, rdx, r10, r8, r9.
 pub fn dispatch(number: u64, context: &mut crate::process::Context) -> u64 {
-    // An interrupt typed at the terminal ends the program in front of it,
-    // whether it was waiting for a key or running.
+    // A stop or an interrupt typed at the terminal, delivered to the program in
+    // front of it, whether it was waiting for a key or running.
+    crate::console::stop_now(context);
     crate::console::interrupt_now(context);
     unsafe {
         core::ptr::write(core::ptr::addr_of_mut!(LAST), number);
@@ -152,7 +153,14 @@ pub fn dispatch(number: u64, context: &mut crate::process::Context) -> u64 {
         SYS_GETPGRP | SYS_GETPGID | SYS_GETSID => crate::process::current(),
         // Signals are not delivered yet; a program that sends one to itself is
         // not stopped by it.
-        SYS_KILL => 0,
+        // A continue is the one signal that does something: it gives a stopped
+        // process the machine back.
+        SYS_KILL => {
+            if second == 18 {
+                crate::process::continue_process(if first as i64 > 0 { first } else { 0 });
+            }
+            0
+        }
         SYS_CLOSE => close(first) as u64,
         SYS_FSTAT => fstat(first, second as *mut u8) as u64,
         SYS_MMAP => mmap(second as usize) as u64,
@@ -181,7 +189,7 @@ pub fn dispatch(number: u64, context: &mut crate::process::Context) -> u64 {
         SYS_NANOSLEEP => nanosleep(first as *const u8) as u64,
         SYS_EXECVE => execve(first as *const u8, c_string(first as *const u8).1, second),
         SYS_WAIT4 => {
-            let pid = crate::process::wait(context, first as i64, second);
+            let pid = crate::process::wait(context, first as i64, second, third);
             if pid == crate::process::NO_CHILD {
                 ECHILD as u64
             } else {
@@ -629,7 +637,7 @@ fn gettimeofday(out: *mut u8) -> u64 {
 fn arch_prctl(code: u64, address: u64) -> u64 {
     match code {
         0x1002 => {
-            crate::usermode::set_fs_base(address);
+            crate::process::set_fs_base(address);
             0
         }
         0x1001 => crate::usermode::fs_base(),
@@ -914,6 +922,19 @@ fn close(fd: u64) -> i64 {
 
 /// The `struct stat` Linux programs expect: 144 bytes, this field order.
 fn fstat(fd: u64, buffer: *mut u8) -> i64 {
+    // The terminal is a character device, and a program that asks what its
+    // input is deserves a real answer: a program that cannot ask about its
+    // standard input treats it as something it cannot use.
+    if fd <= 2 || is_terminal(fd) {
+        let stat = unsafe { core::slice::from_raw_parts_mut(buffer, 144) };
+        for byte in stat.iter_mut() {
+            *byte = 0;
+        }
+        put(stat, 16, 1); // st_nlink
+        put(stat, 24, 0o020620); // st_mode: a character device, readable and writable
+        put(stat, 56, 1024); // st_blksize
+        return 0;
+    }
     let slot = fd as usize;
     if slot >= MAX_FDS {
         return EBADF;
