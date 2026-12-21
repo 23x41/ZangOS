@@ -72,6 +72,12 @@ pub fn read(buffer: *mut u8, count: usize) -> i64 {
                     );
                 }
             }
+            if take == 0 {
+                crate::print_line(&format_args!(
+                    "CONSOLE: nothing to give (asked {}, had {})",
+                    count, available
+                ));
+            }
             console.taken += take;
             if console.taken == console.length {
                 console.length = 0;
@@ -80,6 +86,10 @@ pub fn read(buffer: *mut u8, count: usize) -> i64 {
             }
             return take as i64;
         }
+        crate::print_line(&format_args!(
+            "CONSOLE: waiting for a key (asked {})",
+            count
+        ));
         // Nothing yet. The keyboard interrupt is the only thing that can change
         // that, and a halted processor with interrupts off would never see it.
         unsafe { asm!("sti", "hlt", "cli", options(nomem, nostack)) };
