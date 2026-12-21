@@ -1,6 +1,7 @@
 # How ZangOS is worked on
 
-ZangOS is our own operating system, written from scratch in Rust, with the current Linux LTS line
+ZangOS is our own operating system, written from scratch in Rust, with the current Linux stable line
+(7.3.10)
 as the compatibility target: a real Linux program should run on it without being rebuilt. These
 rules are the contract for anyone, human or agent, committing here.
 
@@ -58,3 +59,14 @@ public. Nothing is described as working before the test shows it.
 
 Do what was asked, and nothing else. An idea that is not in the task goes in `ROADMAP.md`, not into
 the change.
+
+## 9. Two folders that are ours, and the empty ones
+
+`user/` holds our test programs (the small Linux binaries the boot test runs). It
+is not a folder Linux has: it is ours, and it stays.
+
+The top-level folders are named after Linux's own tree. The ones this kernel has
+no code for yet (`block/`, `certs/`, `crypto/`, `io_uring/`, `ipc/`, `net/`,
+`rust/`, `samples/`, `security/`, `sound/`, `tools/`, `usr/`, `virt/`) are empty
+on purpose: they mark where that code will go. Git does not track an empty
+folder, so each holds a `.gitkeep` file for no other reason.

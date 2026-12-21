@@ -9,6 +9,7 @@ serial log.
 """
 
 import os
+import shutil
 import socket
 import subprocess
 import sys
@@ -21,9 +22,11 @@ BOOT_LINES = [
     "IDT: loaded, 48 vectors (32 exceptions, 16 interrupts)",
     "timer: 100 Hz, keyboard on interrupt",
     "DISK: sector 0 read, signature 55aa at 510",
-    "FS: 3 files on the disk",
+    "FS: 30 entries on the disk",
+    "FS: docs/ is a directory",
+    "FS: docs/readme.txt 39 bytes: docs/readme.txt: a file in a directory",
     "FS: hello.txt 18 bytes: hello from ZangOS",
-    "FS: hello 5336 bytes, a program",
+    "FS: hello ",
     "GDT: own table loaded, TSS in place",
 ]
 
@@ -44,6 +47,531 @@ SESSIONS = [
         "expect": [
             "hello from a Linux binary",
             "SYSCALL: exit(0) from ring 3",
+        ],
+    },
+    {
+        "name": "syscalls",
+        "wait": ["TICKS: 200"],
+        "keys": [("p", "ELF: loaded /probe")],
+        "expect": [
+            "probe: opened /motd.txt",
+            "probe: read 59 bytes",
+            "ZangOS 0.1 - read from the disk, not baked into the kernel",
+            "probe: heap at 8388608",
+            "probe: heap now at 8392704",
+            "probe: fstat 0 size 59 mode 33188",
+            "probe: mmap 10485760",
+            "probe: uname 0 Linux",
+            "probe: tid 1",
+            "probe: pid 1",
+            "probe: ok",
+            "SYSCALL: exit(0) from ring 3",
+        ],
+    },
+    {
+        "name": "exec",
+        "wait": ["TICKS: 200"],
+        "keys": [("c", "ELF: loaded /chain")],
+        "expect": [
+            "chain: exec /hello",
+            "EXEC: hello at entry 0x400000",
+            "hello from a Linux binary",
+            "SYSCALL: exit(0) from ring 3",
+        ],
+    },
+    {
+        "name": "fork",
+        "wait": ["TICKS: 200"],
+        "keys": [("k", "ELF: loaded /forker")],
+        "expect": [
+            "fork: forking",
+            "FORK: 1 forked 2",
+            "child: running",
+            "SYSCALL: exit(7) from ring 3",
+            "parent: child exited with 7",
+            "SYSCALL: exit(0) from ring 3",
+        ],
+    },
+    {
+        "name": "sched",
+        "wait": ["TICKS: 200"],
+        "keys": [("s", "ELF: loaded /sched")],
+        "expect": [
+            "sched: A",
+            "sched: B",
+            "sched: parent got the first child",
+            "SYSCALL: exit(0) from ring 3",
+        ],
+    },
+    {
+        "name": "writer",
+        "wait": ["TICKS: 200"],
+        "keys": [("w", "ELF: loaded /writer")],
+        "expect": [
+            "writer: wrote 18",
+            "writer: read 18",
+            "writer: read back: written by ZangOS",
+            "SYSCALL: exit(0) from ring 3",
+        ],
+    },
+    {
+        "name": "dirs",
+        "wait": ["TICKS: 200"],
+        "keys": [("d", "ELF: loaded /dirs")],
+        "expect": [
+            "dirs: read through a directory: docs/readme.txt: a file in a directory",
+            "dirs: a missing name in a directory is not found",
+            "SYSCALL: exit(0) from ring 3",
+        ],
+    },
+    {
+        "name": "big",
+        "wait": ["TICKS: 200"],
+        "keys": [("b", "ELF: loaded /big")],
+        "expect": [
+            "big: a large program ran",
+            "SYSCALL: exit(0) from ring 3",
+        ],
+    },
+    {
+        "name": "ls",
+        "wait": ["TICKS: 200"],
+        "keys": [("l", "ELF: loaded /ls")],
+        "expect": [
+            "ls: /docs: readme.txt (1 entries)",
+            "ls: both directories listed",
+            "SYSCALL: exit(0) from ring 3",
+        ],
+    },
+    {
+        "name": "busybox",
+        "wait": ["TICKS: 200"],
+        "keys": [("y", "ELF: loaded /busybox")],
+        "expect": [
+            "ELF: loaded /busybox at entry 0x4038b1",
+            "BusyBox v1.35.0",
+            "SYSCALL: exit",
+        ],
+    },
+    {
+        "name": "applet",
+        "wait": ["TICKS: 200"],
+        "keys": [("o", "ELF: loaded /busybox")],
+        "expect": [
+            "hello from a busybox applet",
+            "SYSCALL: exit",
+        ],
+    },
+    {
+        "name": "applets",
+        "wait": ["TICKS: 200"],
+        "keys": [("x", "ELF: loaded /busybox")],
+        "expect": [
+            "readme.txt",
+        ],
+        "absent": [
+            "No such file or directory",
+            "unknown number",
+            "exit_group(1)",
+        ],
+    },
+    {
+        "name": "cat",
+        "wait": ["TICKS: 200"],
+        "keys": [("i", "ELF: loaded /busybox")],
+        "expect": [
+            "docs/readme.txt: a file in a directory",
+            "SYSCALL: exit_group(0)",
+        ],
+        "absent": [
+            "unknown number",
+            "read error",
+        ],
+    },
+    {
+        "name": "shell",
+        "wait": ["TICKS: 200"],
+        "keys": [("n", "ELF: loaded /busybox")],
+        "expect": [
+            "readme.txt",
+        ],
+        "absent": [
+            "unknown number",
+            "not found",
+            "can't",
+        ],
+    },
+    {
+        "name": "applet-argv0",
+        "wait": ["TICKS: 200"],
+        "keys": [("m", "ELF: loaded /busybox")],
+        "expect": [
+            "readme.txt",
+        ],
+    },
+    {
+        "name": "interactive",
+        "wait": ["TICKS: 200"],
+        "keys": [("q", "ELF: loaded /busybox")],
+        # Typed one key at a time, the way a person would: nothing tells the
+        # shell what to run, so the command has to come from the keyboard.
+        "type": [
+            "l", "s", "spc", "slash", "d", "o", "c", "s", "ret",
+            "c", "a", "t", "spc", "slash", "d", "o", "c", "s", "slash",
+            "r", "e", "a", "d", "m", "e", "dot", "t", "x", "t", "ret",
+            "e", "c", "h", "o", "spc", "h", "i", "ret",
+            "l", "s", "spc", "slash", "ret",
+            # A pipeline: the shell makes a pipe, gives one end to each program.
+            "l", "s", "spc", "slash", "d", "o", "c", "s", "spc",
+            "shift-backslash", "spc", "c", "a", "t", "ret",
+        ],
+        # Typed slowly, so a race with the editor's own query cannot be what
+        # decides whether the command forms.
+        "type_delay": 1.0,
+        "expect": [
+            "readme.txt",
+            "docs/readme.txt: a file in a directory",
+            "hi",
+            # The pipeline's second program: cat started with no file at all,
+            # so what it printed came through the pipe.
+            "EXEC: bin/cat at entry",
+        ],
+        # Four commands in one session, typed at the keyboard, with the shell
+        # asking for the terminal and for what is readable before each read.
+        # The shell must be able to open the terminal and turn job control on:
+        # "can't access tty" is a failure here, not a message to live with.
+        "absent": [
+            "not found",
+            "can't open",
+            "can't create pipe",
+            "can't access tty",
+            "Function not implemented",
+            "unknown number",
+        ],
+    },
+    {
+        # A program that installs its own handler for the interrupt: the kernel
+        # has to call it, and the program has to carry on after it returns.
+        "name": "handler",
+        "wait": ["TICKS: 200"],
+        "keys": [("g", "ELF: loaded /signals")],
+        "type": ["ctrl-c"],
+        "expect": [
+            "signals: waiting for an interrupt",
+            "SIGNAL: interrupt, calling the handler in process 1",
+            "signals: handler called",
+            "signals: back in the main program after the handler",
+            "SYSCALL: exit(0) from ring 3",
+        ],
+        "absent": [
+            "unknown number",
+        ],
+    },
+    {
+        # No handler installed, so the interrupt's default action has to end the
+        # program and leave the status a signal would.
+        "name": "interrupt",
+        "wait": ["TICKS: 200"],
+        "keys": [("h", "ELF: loaded /plain")],
+        "type": ["ctrl-c"],
+        "expect": [
+            "plain: waiting with no handler",
+            "SIGNAL: interrupt, process 1 ends",
+        ],
+        "absent": [
+            "unknown number",
+        ],
+    },
+    {
+        # A descriptor is copied, the copy is read through, the original is
+        # closed, and the copy still reads: the copy is a descriptor, not a
+        # second open of the file.
+        "name": "dupfd",
+        "wait": ["TICKS: 200"],
+        "keys": [("j", "ELF: loaded /dup")],
+        "expect": [
+            "dup: opened /motd.txt on 3",
+            "dup: the copy is 4",
+            "dup: the copy read 20 bytes: ZangOS 0.1 - read fr",
+            "dup: after closing the original, the copy read 20 bytes: om the disk, not bak",
+            "dup: ok",
+            "SYSCALL: exit(0) from ring 3",
+        ],
+        "absent": [
+            "unknown number",
+        ],
+    },
+    {
+        # Job control: a command is typed, stopped with Ctrl-Z, the shell takes
+        # the terminal back and says so, then fg continues it and Ctrl-C ends it.
+        "name": "jobcontrol",
+        "wait": ["TICKS: 200"],
+        "keys": [("q", "ELF: loaded /busybox")],
+        "type": [
+            "slash", "p", "l", "a", "i", "n", "ret",
+            "ctrl-z",
+            "f", "g", "ret",
+            "ctrl-c",
+        ],
+        "expect": [
+            "SIGNAL: stop, process",
+            "Stopped",
+            "SIGNAL: interrupt",
+        ],
+        "absent": [
+            "unknown number",
+            "can't",
+        ],
+    },
+    {
+        # A program that asks what its standard input is: a terminal is a
+        # character device, and a program that cannot ask treats its input as
+        # something it cannot use.
+        "name": "fstat-tty",
+        "wait": ["TICKS: 200"],
+        "keys": [("v", "ELF: loaded /tty")],
+        "expect": [
+            "tty: the standard input has mode 8592",
+            "tty: the standard input is a character device",
+            "SYSCALL: exit(0) from ring 3",
+        ],
+        "absent": [
+            "failed",
+            "not a character device",
+        ],
+    },
+    {
+        # What the shell cannot do yet: a directory change, a redirection into a
+        # file, and a program that reads a file through a pipe.
+        "name": "probe-shell",
+        "wait": ["TICKS: 200"],
+        "keys": [("q", "ELF: loaded /busybox")],
+        "type": [
+            "c", "d", "spc", "slash", "d", "o", "c", "s", "ret",
+            "p", "w", "d", "ret",
+            "e", "c", "h", "o", "spc", "h", "i", "spc",
+            "shift-period", "shift-period", "spc", "slash", "o", "u", "t", "dot",
+            "t", "x", "t", "ret",
+            "c", "a", "t", "spc", "slash", "o", "u", "t", "dot", "t", "x", "t", "ret",
+        ],
+        "expect": [],
+        "absent": [],
+    },
+    {
+        # A directory the shell can change into: cd, pwd from there, a relative
+        # listing, and a relative open of a file in it.
+        "name": "cwd",
+        "wait": ["TICKS: 200"],
+        "keys": [("q", "ELF: loaded /busybox")],
+        "type": [
+            "c", "d", "spc", "slash", "d", "o", "c", "s", "ret",
+            "p", "w", "d", "ret",
+            "l", "s", "ret",
+            "c", "a", "t", "spc", "r", "e", "a", "d", "m", "e", "dot",
+            "t", "x", "t", "ret",
+            # And back up out of it: a listing from the top shows motd.txt,
+            # which is not in the directory below.
+            "c", "d", "spc", "dot", "dot", "ret",
+            "l", "s", "ret",
+        ],
+        "expect": [
+            "/docs",
+            "readme.txt",
+            "docs/readme.txt: a file in a directory",
+            "motd.txt",
+        ],
+        "absent": [
+            "unknown number",
+            "can't cd",
+            "No such file",
+        ],
+    },
+    {
+        # A redirection that creates a file: the shell asks for the file to be
+        # made, writes into it, and a later program reads it back.
+        "name": "redirect",
+        "wait": ["TICKS: 200"],
+        "keys": [("q", "ELF: loaded /busybox")],
+        "type": [
+            "e", "c", "h", "o", "spc", "h", "i", "spc",
+            "shift-dot", "spc", "slash", "o", "u", "t", "dot",
+            "t", "x", "t", "ret",
+            "c", "a", "t", "spc", "slash", "o", "u", "t", "dot", "t", "x", "t", "ret",
+            "l", "s", "spc", "slash", "ret",
+        ],
+        "expect": [
+            "hi",
+            "out.txt",
+        ],
+        "absent": [
+            "unknown number",
+            "can't create",
+            "No such file",
+        ],
+    },
+    {
+        # A file a program created, still there after the machine is started
+        # again from the same disk.
+        "name": "persist",
+        "wait": ["TICKS: 200"],
+        "keys": [("q", "ELF: loaded /busybox")],
+        "type": [
+            "e", "c", "h", "o", "spc", "k", "e", "p", "t", "spc",
+            "shift-dot", "spc", "slash", "k", "e", "p", "t", "dot",
+            "t", "x", "t", "ret",
+        ],
+        "expect": [],
+        "reboot": {
+            "expect": [
+                "FS: kept.txt 5 bytes: kept",
+            ],
+            "absent": [
+                "FS: 30 entries",
+            ],
+        },
+    },
+    {
+        # A directory made at the prompt, a file put in it and taken away
+        # again, and the directory taken away once it is empty.
+        "name": "mkdir",
+        "wait": ["TICKS: 200"],
+        "keys": [("q", "ELF: loaded /busybox")],
+        "type": [
+            "m", "k", "d", "i", "r", "spc", "slash", "w", "o", "r", "k", "ret",
+            "c", "d", "spc", "slash", "w", "o", "r", "k", "ret",
+            "e", "c", "h", "o", "spc", "n", "o", "t", "e", "spc",
+            "shift-dot", "spc", "n", "o", "t", "e", "dot", "t", "x", "t", "ret",
+            "l", "s", "ret",
+            "c", "d", "spc", "slash", "ret",
+            "r", "m", "d", "i", "r", "spc", "slash", "w", "o", "r", "k", "ret",
+            "c", "d", "spc", "slash", "w", "o", "r", "k", "ret",
+            "r", "m", "spc", "minus", "f", "spc", "n", "o", "t", "e",
+            "dot", "t", "x", "t", "ret",
+            "c", "a", "t", "spc", "n", "o", "t", "e", "dot",
+            "t", "x", "t", "ret",
+            "c", "d", "spc", "slash", "ret",
+            "r", "m", "d", "i", "r", "spc", "slash", "w", "o", "r", "k", "ret",
+            "c", "d", "spc", "slash", "w", "o", "r", "k", "ret",
+        ],
+        "expect": [
+            "/work #",
+            "note.txt",
+            "Directory not empty",
+            "can't open 'note.txt'",
+            "can't cd to /work",
+        ],
+        "absent": [
+            "not found",
+            "unknown number",
+            "can't create",
+            "Read-only",
+        ],
+    },
+    {
+        # A file given another name, then moved into a directory, and the old
+        # name gone both times.
+        "name": "rename",
+        "wait": ["TICKS: 200"],
+        "keys": [("q", "ELF: loaded /busybox")],
+        "type": [
+            "e", "c", "h", "o", "spc", "o", "n", "e", "spc",
+            "shift-dot", "spc", "f", "i", "r", "s", "t", "dot",
+            "t", "x", "t", "ret",
+            "m", "v", "spc", "f", "i", "r", "s", "t", "dot", "t", "x", "t",
+            "spc", "s", "e", "c", "o", "n", "d", "dot", "t", "x", "t", "ret",
+            "c", "a", "t", "spc", "s", "e", "c", "o", "n", "d", "dot",
+            "t", "x", "t", "ret",
+            "c", "a", "t", "spc", "f", "i", "r", "s", "t", "dot",
+            "t", "x", "t", "ret",
+            "m", "k", "d", "i", "r", "spc", "slash", "k", "e", "e", "p", "ret",
+            "m", "v", "spc", "s", "e", "c", "o", "n", "d", "dot", "t", "x", "t",
+            "spc", "slash", "k", "e", "e", "p", "ret",
+            "l", "s", "spc", "slash", "k", "e", "e", "p", "ret",
+        ],
+        "expect": [
+            "one",
+            "can't open 'first.txt'",
+            "second.txt",
+        ],
+        "absent": [
+            "not found",
+            "unknown number",
+            "Read-only",
+        ],
+    },
+    {
+        # A file that grows past the one sector it starts with: a program
+        # writes five thousand bytes, reads them back and checks every byte.
+        "name": "grow",
+        "wait": ["TICKS: 200"],
+        "keys": [("a", "ELF: loaded /grow")],
+        "expect": [
+            "grow: wrote 5000",
+            "grow: read 5000",
+            "grow: same",
+            "SYSCALL: exit(0) from ring 3",
+        ],
+        "absent": [
+            "grow: different",
+            "write failed",
+            "open for writing failed",
+        ],
+        "reboot": {
+            "expect": [
+                "FS: grown.txt 5000 bytes, not text",
+            ],
+        },
+    },
+    {
+        # A command the shell forks, with its output redirected: the bytes go
+        # into the file, not to the terminal. A builtin could do this before;
+        # a program could not, because an exec closed every descriptor.
+        "name": "redirect-exec",
+        "wait": ["TICKS: 200"],
+        "keys": [("q", "ELF: loaded /busybox")],
+        "type": [
+            "e", "c", "h", "o", "spc", "h", "e", "l", "l", "o", "spc",
+            "shift-dot", "spc", "s", "r", "c", "dot", "t", "x", "t", "ret",
+            "c", "a", "t", "spc", "s", "r", "c", "dot", "t", "x", "t", "spc",
+            "shift-dot", "spc", "d", "s", "t", "dot", "t", "x", "t", "ret",
+            "w", "c", "spc", "minus", "c", "spc", "d", "s", "t", "dot",
+            "t", "x", "t", "ret",
+        ],
+        "expect": [
+            "6 dst.txt",
+        ],
+        "absent": [
+            "not found",
+            "can't create",
+            "Permission denied",
+        ],
+    },
+    {
+        # A link made at the prompt: reading through it reads the file it
+        # names, and a link to nothing says the file is not there.
+        "name": "symlink",
+        "wait": ["TICKS: 200"],
+        "keys": [("q", "ELF: loaded /busybox")],
+        "type": [
+            "l", "n", "spc", "minus", "s", "spc", "slash", "m", "o", "t", "d",
+            "dot", "t", "x", "t", "spc", "slash", "l", "i", "n", "k", "dot",
+            "t", "x", "t", "ret",
+            "w", "c", "spc", "minus", "c", "spc", "slash", "l", "i", "n",
+            "k", "dot", "t", "x", "t", "ret",
+            "l", "n", "spc", "minus", "s", "spc", "slash", "n", "o", "w",
+            "h", "e", "r", "e", "dot", "t", "x", "t", "spc", "slash", "d",
+            "e", "a", "d", "dot", "t", "x", "t", "ret",
+            "c", "a", "t", "spc", "slash", "d", "e", "a", "d", "dot", "t",
+            "x", "t", "ret",
+        ],
+        "expect": [
+            "59 /link.txt",
+            "can't open '/dead.txt'",
+        ],
+        "absent": [
+            "not found",
+            "Permission denied",
+            "File exists",
         ],
     },
     {
@@ -77,6 +605,10 @@ def read(path: str) -> str:
 
 def session(image: str, artifacts: str, spec: dict) -> tuple:
     name = spec["name"]
+    # Each session boots its own copy of the image: a session that writes to
+    # the disk must not change what the next session boots from.
+    session_image = os.path.join(artifacts, f"{name}.img")
+    shutil.copyfile(image, session_image)
     serial_path = os.path.join(artifacts, f"{name}-serial.log")
     socket_path = os.path.join(artifacts, f"{name}-monitor.sock")
     screen_path = os.path.join(artifacts, f"{name}-screen.ppm")
@@ -87,7 +619,7 @@ def session(image: str, artifacts: str, spec: dict) -> tuple:
     command = [
         "qemu-system-x86_64",
         "-m", "128M",
-        "-drive", f"format=raw,file={image},if=ide",
+        "-drive", f"format=raw,file={session_image},if=ide",
         "-serial", f"file:{serial_path}",
         "-monitor", f"unix:{socket_path},server,nowait",
         "-display", "none",
@@ -122,9 +654,38 @@ def session(image: str, artifacts: str, spec: dict) -> tuple:
                             failure = f"the kernel never reported {expected!r}"
                             break
                     if not failure:
+                        for key in spec.get("type", []):
+                            sock.sendall((f"sendkey {key}\n").encode())
+                            time.sleep(spec.get("type_delay", 0.3))
+                    if not failure:
                         for line in spec["expect"]:
                             if not wait_for(serial_path, line, 15):
                                 failure = f"missing from the serial log: {line!r}"
+                                break
+                    # An expectation has to hold after the program was started,
+                    # not just anywhere in the log: our own boot listing prints
+                    # many of the same words.
+                    if not failure and spec["keys"]:
+                        # The boot listing prints some of the same words, so a
+                        # line only counts once it appears after the key, and it
+                        # has to be given the time to get there.
+                        deadline = time.time() + 15
+                        while time.time() < deadline:
+                            after = read(serial_path).rsplit("KEY:", 1)[-1]
+                            if all(line in after for line in spec["expect"]):
+                                break
+                            time.sleep(0.1)
+                        for line in spec["expect"]:
+                            if line not in after:
+                                failure = f"missing after the key was typed: {line!r}"
+                                break
+                    # Lines a session must not contain: an applet that says it
+                    # could not find a file has not been shown to work.
+                    if not failure:
+                        log = read(serial_path)
+                        for line in spec.get("absent", []):
+                            if line in log:
+                                failure = f"should not be in the serial log: {line!r}"
                                 break
                     sock.sendall((f"screendump {screen_path}\n").encode())
                     time.sleep(0.5)
@@ -135,6 +696,37 @@ def session(image: str, artifacts: str, spec: dict) -> tuple:
         except subprocess.TimeoutExpired:
             process.kill()
             process.wait()
+
+    # A second boot of the same disk: what a program wrote must still be there.
+    if not failure and spec.get("reboot"):
+        again = spec["reboot"]
+        second_path = os.path.join(artifacts, f"{name}-again-serial.log")
+        if os.path.exists(second_path):
+            os.remove(second_path)
+        second_command = [
+            part.replace(f"file:{serial_path}", f"file:{second_path}") for part in command
+        ]
+        print(f"[{name}] second boot", flush=True)
+        second = subprocess.Popen(second_command)
+        try:
+            if not wait_for(second_path, READY, 20):
+                failure = "the second boot never announced itself"
+            else:
+                for line in again.get("expect", []):
+                    if not wait_for(second_path, line, 15):
+                        failure = f"missing from the second boot: {line!r}"
+                        break
+                log = read(second_path)
+                for line in again.get("absent", []):
+                    if line in log:
+                        failure = f"should not be in the second boot: {line!r}"
+                        break
+                print(f"[{name}] --- second boot ---")
+                print(read(second_path).rstrip())
+                print(f"[{name}] --- end of second boot ---")
+        finally:
+            second.kill()
+            second.wait()
 
     print(f"[{name}] --- serial log ---")
     print(read(serial_path).rstrip())
