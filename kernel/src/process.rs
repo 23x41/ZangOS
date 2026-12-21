@@ -155,6 +155,42 @@ pub fn current() -> u64 {
     unsafe { (*entry(running())).pid }
 }
 
+/// Stops the running process until something wakes it, and gives the machine to
+/// another one. It comes back at the system call it was making, which is how a
+/// program that is waiting for a pipe starts again.
+pub fn block(context: &Context) -> ! {
+    unsafe {
+        let me = entry(running());
+        (*me).waiting = true;
+        (*me).waiting_on = 0;
+        (*me).context = *context;
+    }
+    loop {
+        if let Some(index) = next_runnable(running()) {
+            unsafe {
+                CURRENT = index;
+                let next = *entry(index);
+                paging::enter(&next.space);
+                crate::usermode::resume(&next.context)
+            }
+        }
+        // Nothing else can run: wait for the clock and look again.
+        unsafe { core::arch::asm!("sti", "hlt", "cli", options(nomem, nostack)) };
+    }
+}
+
+/// Wakes every process that is waiting for something other than a child.
+pub fn wake_waiters() {
+    for index in 0..MAX {
+        unsafe {
+            let process = entry(index);
+            if (*process).used && (*process).waiting && (*process).waiting_on == 0 {
+                (*process).waiting = false;
+            }
+        }
+    }
+}
+
 /// The running process's open files.
 pub fn fds() -> *mut crate::syscall::OpenFile {
     unsafe { (*entry(running())).fds.as_mut_ptr() }
