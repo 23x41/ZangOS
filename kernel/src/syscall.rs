@@ -156,6 +156,7 @@ pub fn dispatch(number: u64, context: &mut crate::process::Context) -> u64 {
         // A continue is the one signal that does something: it gives a stopped
         // process the machine back.
         SYS_KILL => {
+            crate::print_line(&format_args!("KILL: {} to {}", second, first as i64));
             if second == 18 {
                 crate::process::continue_process(if first as i64 > 0 { first } else { 0 });
             }

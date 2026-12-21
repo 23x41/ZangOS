@@ -198,6 +198,10 @@ pub fn continue_process(pid: u64) {
             let process = entry(index);
             if (*process).used && (*process).stopped && (pid == 0 || (*process).pid == pid) {
                 (*process).stopped = false;
+                crate::print_line(&format_args!(
+                    "CONTINUE: process {} runs again",
+                    (*process).pid
+                ));
             }
         }
     }
