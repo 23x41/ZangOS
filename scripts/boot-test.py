@@ -410,6 +410,27 @@ SESSIONS = [
         ],
     },
     {
+        # A file a program created, still there after the machine is started
+        # again from the same disk.
+        "name": "persist",
+        "wait": ["TICKS: 200"],
+        "keys": [("q", "ELF: loaded /busybox")],
+        "type": [
+            "e", "c", "h", "o", "spc", "k", "e", "p", "t", "spc",
+            "shift-dot", "spc", "slash", "k", "e", "p", "t", "dot",
+            "t", "x", "t", "ret",
+        ],
+        "expect": [],
+        "reboot": {
+            "expect": [
+                "FS: kept.txt 3 bytes: hi",
+            ],
+            "absent": [
+                "FS: 23 entries",
+            ],
+        },
+    },
+    {
         "name": "fault",
         "keys": [("f", "KEY: f")],
         "expect": ["FAULT: breakpoint (vector 3"],
@@ -531,6 +552,37 @@ def session(image: str, artifacts: str, spec: dict) -> tuple:
         except subprocess.TimeoutExpired:
             process.kill()
             process.wait()
+
+    # A second boot of the same disk: what a program wrote must still be there.
+    if not failure and spec.get("reboot"):
+        again = spec["reboot"]
+        second_path = os.path.join(artifacts, f"{name}-again-serial.log")
+        if os.path.exists(second_path):
+            os.remove(second_path)
+        second_command = [
+            part.replace(f"file:{serial_path}", f"file:{second_path}") for part in command
+        ]
+        print(f"[{name}] second boot", flush=True)
+        second = subprocess.Popen(second_command)
+        try:
+            if not wait_for(second_path, READY, 20):
+                failure = "the second boot never announced itself"
+            else:
+                for line in again.get("expect", []):
+                    if not wait_for(second_path, line, 15):
+                        failure = f"missing from the second boot: {line!r}"
+                        break
+                log = read(second_path)
+                for line in again.get("absent", []):
+                    if line in log:
+                        failure = f"should not be in the second boot: {line!r}"
+                        break
+                print(f"[{name}] --- second boot ---")
+                print(read(second_path).rstrip())
+                print(f"[{name}] --- end of second boot ---")
+        finally:
+            second.kill()
+            second.wait()
 
     print(f"[{name}] --- serial log ---")
     print(read(serial_path).rstrip())
