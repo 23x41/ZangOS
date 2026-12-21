@@ -20,7 +20,7 @@ jobs:
       # The registry, the toolchain and the build output change far less often
       # than the source, so a run after the first one starts warm.
       - name: Restore the cargo and toolchain caches
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: |
             ~/.cargo/registry
