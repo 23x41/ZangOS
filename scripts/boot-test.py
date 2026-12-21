@@ -22,7 +22,7 @@ BOOT_LINES = [
     "IDT: loaded, 48 vectors (32 exceptions, 16 interrupts)",
     "timer: 100 Hz, keyboard on interrupt",
     "DISK: sector 0 read, signature 55aa at 510",
-    "FS: 30 entries on the disk",
+    "FS: 28 entries on the disk",
     "FS: docs/ is a directory",
     "FS: docs/readme.txt 39 bytes: docs/readme.txt: a file in a directory",
     "FS: hello.txt 18 bytes: hello from ZangOS",
@@ -426,7 +426,7 @@ SESSIONS = [
                 "FS: kept.txt 5 bytes: kept",
             ],
             "absent": [
-                "FS: 30 entries",
+                "FS: 28 entries",
             ],
         },
     },
@@ -500,41 +500,25 @@ SESSIONS = [
         ],
     },
     {
-        # A file that grows past the one sector it starts with: five thousand
-        # bytes written, read back the same length, and a byte-for-byte copy of
-        # it made the same way.
+        # A file that grows past the one sector it starts with: a program
+        # writes five thousand bytes, reads them back and checks every byte.
         "name": "grow",
         "wait": ["TICKS: 200"],
-        "keys": [("q", "ELF: loaded /busybox")],
-        "type": [
-            "h", "e", "a", "d", "spc", "minus", "c", "spc", "5", "0", "0", "0",
-            "spc", "b", "u", "s", "y", "b", "o", "x", "spc",
-            "shift-dot", "spc", "p", "a", "r", "t", "ret",
-            "w", "c", "spc", "minus", "c", "spc", "p", "a", "r", "t", "ret",
-            "c", "a", "t", "spc", "p", "a", "r", "t", "spc",
-            "shift-dot", "spc", "c", "o", "p", "y", "ret",
-            "w", "c", "spc", "minus", "c", "spc", "c", "o", "p", "y", "ret",
-            "c", "m", "p", "spc", "p", "a", "r", "t", "spc", "c", "o", "p",
-            "y", "spc", "shift-7", "shift-7", "spc", "e", "c", "h", "o",
-            "spc", "s", "a", "m", "e", "ret",
-        ],
+        "keys": [("a", "ELF: loaded /grow")],
         "expect": [
-            "5000 part",
-            "5000 copy",
-            "same",
+            "grow: wrote 5000",
+            "grow: read 5000",
+            "grow: same",
+            "SYSCALL: exit(0) from ring 3",
         ],
         "absent": [
-            "not found",
-            "differ",
-            "Read-only",
-            "No space",
+            "grow: different",
+            "write failed",
+            "open for writing failed",
         ],
         "reboot": {
             "expect": [
-                "FS: part 5000 bytes",
-            ],
-            "absent": [
-                "FS: part 512 bytes",
+                "FS: grown.txt 5000 bytes",
             ],
         },
     },

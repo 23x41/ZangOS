@@ -271,7 +271,9 @@ fn run_is_free(index: usize, start: u32, count: u32) -> bool {
 /// The first free run of `count` sectors, so a file that shrank leaves room the
 /// next file can have.
 fn find_run(index: usize, count: u32) -> Option<u32> {
-    let total = disk::sectors().unwrap_or(data_start() + 1);
+    // A drive that will not say how big it is gets the benefit of the doubt:
+    // the write itself says whether the sector is there.
+    let total = disk::sectors().unwrap_or(data_start() + 4096);
     let mut start = data_start();
     while start.saturating_add(count) <= total {
         if run_is_free(index, start, count) {
