@@ -922,6 +922,19 @@ fn close(fd: u64) -> i64 {
 
 /// The `struct stat` Linux programs expect: 144 bytes, this field order.
 fn fstat(fd: u64, buffer: *mut u8) -> i64 {
+    // The terminal is a character device, and a program that asks what its
+    // input is deserves a real answer: a program that cannot ask about its
+    // standard input treats it as something it cannot use.
+    if fd <= 2 || is_terminal(fd) {
+        let stat = unsafe { core::slice::from_raw_parts_mut(buffer, 144) };
+        for byte in stat.iter_mut() {
+            *byte = 0;
+        }
+        put(stat, 16, 1); // st_nlink
+        put(stat, 24, 0o020620); // st_mode: a character device, readable and writable
+        put(stat, 56, 1024); // st_blksize
+        return 0;
+    }
     let slot = fd as usize;
     if slot >= MAX_FDS {
         return EBADF;
