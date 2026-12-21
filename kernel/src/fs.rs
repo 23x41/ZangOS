@@ -229,19 +229,85 @@ pub fn path(index: usize) -> &'static str {
     core::str::from_utf8(&buffer[..written]).unwrap_or("?")
 }
 
-/// Where a new file's data can go: the first sector past every file there is.
-fn next_free() -> u32 {
-    let mut end = SUPERBLOCK_LBA + DIRECTORY_SECTORS;
-    for index in 0..unsafe { COUNT } {
-        let Some(file) = get(index) else { continue };
-        if file.is_dir() {
+/// The sectors a file's contents take up. An empty file still has one, so its
+/// first byte has somewhere to go.
+fn sectors_of(file: &File) -> u32 {
+    let sector = disk::SECTOR_SIZE as u32;
+    file.size.max(1).div_ceil(sector)
+}
+
+/// The first sector a file's data may live in.
+fn data_start() -> u32 {
+    SUPERBLOCK_LBA + DIRECTORY_SECTORS
+}
+
+/// Whether a run of sectors is inside the disk and belongs to nobody else.
+fn run_is_free(index: usize, start: u32, count: u32) -> bool {
+    if start < data_start() {
+        return false;
+    }
+    if let Some(total) = disk::sectors() {
+        if start.saturating_add(count) > total {
+            return false;
+        }
+    }
+    for at in 0..unsafe { COUNT } {
+        if at == index {
             continue;
         }
-        let sector = disk::SECTOR_SIZE as u32;
-        let sectors = file.size.max(sector).div_ceil(sector);
-        end = end.max(file.lba + sectors);
+        let Some(other) = get(at) else { continue };
+        if other.is_dir() {
+            continue;
+        }
+        let begin = other.lba;
+        let end = begin + sectors_of(other);
+        if start < end && begin < start + count {
+            return false;
+        }
     }
-    end
+    true
+}
+
+/// The first free run of `count` sectors, so a file that shrank leaves room the
+/// next file can have.
+fn find_run(index: usize, count: u32) -> Option<u32> {
+    // A drive that will not say how big it is gets the benefit of the doubt:
+    // the write itself says whether the sector is there.
+    let total = disk::sectors().unwrap_or(data_start() + 4096);
+    let mut start = data_start();
+    while start.saturating_add(count) <= total {
+        if run_is_free(index, start, count) {
+            return Some(start);
+        }
+        start += 1;
+    }
+    None
+}
+
+/// Makes room for `need` sectors of a file's contents, moving them when the
+/// sectors after them are taken. How much room a file has is worked out from
+/// its size, so a file that is emptied gives its sectors back.
+fn reserve(index: usize, need: u32) -> Result<(), &'static str> {
+    let file = get(index).ok_or("no such file")?;
+    if file.is_dir() {
+        return Err("that is a directory");
+    }
+    let have = sectors_of(file);
+    if have >= need && run_is_free(index, file.lba, need) {
+        return Ok(());
+    }
+    let target = find_run(index, need).ok_or("the disk is full")?;
+    // The contents move with the entry: the sectors are copied before the
+    // directory says the file is there, so a failure leaves it where it was.
+    for step in 0..have.min(need) {
+        let sector = disk::read_sector(file.lba + step)?;
+        disk::write_sector(target + step, &sector)?;
+    }
+    unsafe {
+        let files = core::ptr::addr_of_mut!(FILES) as *mut File;
+        (*files.add(index)).lba = target;
+    }
+    Ok(())
 }
 
 /// Creates an entry in a directory, with one sector of space for its contents.
@@ -265,7 +331,7 @@ pub fn create(name: &str, parent: u32, kind: u32) -> Result<usize, &'static str>
     file.lba = if kind == KIND_DIRECTORY {
         0
     } else {
-        next_free()
+        find_run(count, 1).ok_or("the disk is full")?
     };
     file.size = 0;
     file.parent = parent;
@@ -437,15 +503,14 @@ pub fn read_all(file: &File) -> Result<&'static [u8], &'static str> {
 /// Writes bytes into a file at `offset`, inside the sectors the file already
 /// owns, and records the new size in the directory so it survives a reboot.
 pub fn write(index: usize, offset: usize, bytes: &[u8]) -> Result<usize, &'static str> {
+    // A write past the room the file has makes the file bigger: sectors are
+    // found for it before a byte is written, so a full disk says so instead of
+    // losing the end of the write.
+    let sector = disk::SECTOR_SIZE;
+    let need = (offset + bytes.len()).div_ceil(sector).max(1) as u32;
+    reserve(index, need)?;
     let file = get(index).ok_or("no such file")?;
-    let sectors = (file.size as usize)
-        .max(disk::SECTOR_SIZE)
-        .div_ceil(disk::SECTOR_SIZE);
-    let capacity = sectors * disk::SECTOR_SIZE;
-    if offset >= capacity {
-        return Err("the file is full");
-    }
-    let take = bytes.len().min(capacity - offset);
+    let take = bytes.len();
     let mut written = 0;
     while written < take {
         let at = offset + written;

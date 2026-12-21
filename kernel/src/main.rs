@@ -65,6 +65,14 @@ pub extern "C" fn kmain() -> ! {
         Some(model) => print_line(&format_args!("DISK: {}", model.as_str().trim())),
         None => print_line(&format_args!("DISK: no ATA drive answered")),
     }
+    // The filesystem asks the drive how big it is before it hands out sectors,
+    // so the answer is taken here where the drive is known to be idle.
+    match disk::sectors() {
+        Some(total) => print_line(&format_args!("DISK: {} sectors", total)),
+        None => print_line(&format_args!(
+            "DISK: the drive did not say how many sectors"
+        )),
+    }
     match disk::read_sector(0) {
         Ok(sector) => print_line(&format_args!(
             "DISK: sector 0 read, signature {:02x}{:02x} at 510, first bytes {:02x} {:02x} {:02x}",
@@ -150,6 +158,9 @@ pub extern "C" fn kmain() -> ! {
             }
             if name.is(b'w') {
                 run_program("writer");
+            }
+            if name.is(b'a') {
+                run_program("grow");
             }
             if name.is(b'd') {
                 run_program("dirs");

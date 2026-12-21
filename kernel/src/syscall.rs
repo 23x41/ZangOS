@@ -963,7 +963,10 @@ fn open(path: *const u8, flags: u64) -> i64 {
                 };
                 match fs::create(leaf, parent, 0) {
                     Ok(index) => index,
-                    Err(_) => return EACCES,
+                    Err(reason) => {
+                        crate::print_line(&format_args!("FS: cannot create {}: {}", leaf, reason));
+                        return EACCES;
+                    }
                 }
             }
         }
