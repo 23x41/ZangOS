@@ -39,6 +39,11 @@ pub const SYS_SENDFILE: u64 = 40;
 pub const SYS_WRITEV: u64 = 20;
 pub const SYS_FCNTL: u64 = 72;
 pub const SYS_GETPPID: u64 = 110;
+pub const SYS_KILL: u64 = 62;
+pub const SYS_SETPGID: u64 = 109;
+pub const SYS_GETPGRP: u64 = 111;
+pub const SYS_GETPGID: u64 = 121;
+pub const SYS_GETSID: u64 = 124;
 pub const SYS_GETDENTS64: u64 = 217;
 pub const SYS_FORK: u64 = 57;
 pub const SYS_EXECVE: u64 = 59;
@@ -98,6 +103,14 @@ pub fn dispatch(number: u64, context: &mut crate::process::Context) -> u64 {
         SYS_WRITEV => writev(first, second as *const u8, third as usize) as u64,
         SYS_FCNTL => 0,
         SYS_GETPPID => 1,
+        // One process group, the one this process is in. A shell that believes
+        // it is in the background stops itself before every read, so the answer
+        // here decides whether a prompt ever comes back.
+        SYS_SETPGID => 0,
+        SYS_GETPGRP | SYS_GETPGID | SYS_GETSID => crate::process::current(),
+        // Signals are not delivered yet; a program that sends one to itself is
+        // not stopped by it.
+        SYS_KILL => 0,
         SYS_CLOSE => close(first) as u64,
         SYS_FSTAT => fstat(first, second as *mut u8) as u64,
         SYS_MMAP => mmap(second as usize) as u64,
