@@ -171,6 +171,15 @@ SESSIONS = [
         ],
     },
     {
+        "name": "cat",
+        "wait": ["TICKS: 200"],
+        "keys": [("i", "ELF: loaded /busybox")],
+        "expect": [
+            "docs/readme.txt: a file in a directory",
+            "SYSCALL: exit",
+        ],
+    },
+    {
         "name": "fault",
         "keys": [("f", "KEY: f")],
         "expect": ["FAULT: breakpoint (vector 3"],
