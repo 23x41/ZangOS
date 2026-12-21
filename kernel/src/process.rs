@@ -177,6 +177,7 @@ pub fn stop(context: &Context, status: i64) -> ! {
         if parent.waiting_on != me.pid {
             continue;
         }
+        crate::print_line(&format_args!("STOP: telling parent {}", me.parent));
         unsafe {
             let at = paging::physical(&parent.space, parent.status_at);
             // A stopped status is already in the shape a waiting parent reads:
@@ -191,6 +192,7 @@ pub fn stop(context: &Context, status: i64) -> ! {
             crate::usermode::resume(&(*back).context)
         }
     }
+    crate::print_line(&format_args!("STOP: nobody was waiting for {}", me.pid));
     block(context)
 }
 
