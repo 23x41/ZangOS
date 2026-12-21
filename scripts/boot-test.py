@@ -394,7 +394,7 @@ SESSIONS = [
         "keys": [("q", "ELF: loaded /busybox")],
         "type": [
             "e", "c", "h", "o", "spc", "h", "i", "spc",
-            "shift-backslash", "spc", "slash", "o", "u", "t", "dot",
+            "shift-dot", "spc", "slash", "o", "u", "t", "dot",
             "t", "x", "t", "ret",
             "c", "a", "t", "spc", "slash", "o", "u", "t", "dot", "t", "x", "t", "ret",
             "l", "s", "spc", "slash", "ret",
