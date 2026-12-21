@@ -336,6 +336,7 @@ pub extern "C" fn fault_dispatch(frame: &Frame) -> ! {
         unsafe { crate::syscall::LAST }
     ));
     crate::syscall::dump_fds();
+    crate::syscall::dump_recent();
     // The registers say which pointer was null: the fault address alone only
     // says where it was stored.
     crate::print_line(&format_args!(

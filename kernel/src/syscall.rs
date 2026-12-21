@@ -86,6 +86,32 @@ static mut HEAP_TOP: u64 = HEAP_START;
 /// The last call a program made, so a fault can say what it was doing.
 pub static mut LAST: u64 = u64::MAX;
 
+/// The calls leading up to a fault, oldest first.
+static mut RECENT: [u64; 8] = [u64::MAX; 8];
+static mut RECENT_AT: usize = 0;
+
+fn remember(number: u64) {
+    unsafe {
+        let at = core::ptr::addr_of_mut!(RECENT) as *mut u64;
+        at.add(RECENT_AT).write(number);
+        RECENT_AT = (RECENT_AT + 1) % 8;
+    }
+}
+
+/// Prints the calls a program made before it faulted.
+pub fn dump_recent() {
+    let at = unsafe { core::ptr::addr_of!(RECENT) as *const u64 };
+    let start = unsafe { RECENT_AT };
+    let mut line = [0u64; 8];
+    for index in 0..8 {
+        line[index] = unsafe { *at.add((start + index) % 8) };
+    }
+    crate::print_line(&format_args!(
+        "CALLS: {} {} {} {} {} {} {} {}",
+        line[0], line[1], line[2], line[3], line[4], line[5], line[6], line[7]
+    ));
+}
+
 /// Handles one call. The arguments are the program's registers, in the Linux
 /// order: rdi, rsi, rdx, r10, r8, r9.
 pub fn dispatch(number: u64, context: &mut crate::process::Context) -> u64 {
@@ -95,6 +121,7 @@ pub fn dispatch(number: u64, context: &mut crate::process::Context) -> u64 {
     unsafe {
         core::ptr::write(core::ptr::addr_of_mut!(LAST), number);
     }
+    remember(number);
     let first = context.rdi;
     let second = context.rsi;
     let third = context.rdx;
