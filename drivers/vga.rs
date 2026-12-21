@@ -18,6 +18,49 @@ pub fn clear() {
     }
 }
 
+/// The size of the screen: columns, then rows.
+pub fn size() -> (usize, usize) {
+    (WIDTH, HEIGHT)
+}
+
+/// Where the next character will go. A cursor left past the last column by the
+/// character that filled it is still on that column, which is where a terminal
+/// reports it.
+pub fn position() -> (usize, usize) {
+    unsafe { (ROW, COL.min(WIDTH - 1)) }
+}
+
+/// Puts the cursor where a program asked for, inside the screen.
+pub fn set_position(row: usize, col: usize) {
+    unsafe {
+        ROW = row.min(HEIGHT - 1);
+        COL = col.min(WIDTH - 1);
+    }
+}
+
+/// Blanks `count` cells from a place on the screen, running on into the next
+/// line and stopping at the bottom.
+pub fn erase(row: usize, col: usize, count: usize) {
+    let start = (row * WIDTH + col).min(WIDTH * HEIGHT);
+    let end = (start + count).min(WIDTH * HEIGHT);
+    for cell in start..end {
+        unsafe {
+            core::ptr::write_volatile(BUFFER.add(cell), ATTRIBUTE | b' ' as u16);
+        }
+    }
+}
+
+/// Moves down one line with the column kept, which is what a line feed does on
+/// a terminal; the carriage return is a byte of its own.
+pub fn line_feed() {
+    unsafe {
+        ROW += 1;
+        if ROW >= HEIGHT {
+            scroll();
+        }
+    }
+}
+
 pub fn newline() {
     unsafe {
         COL = 0;

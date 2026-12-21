@@ -10,6 +10,14 @@
 
 const LINE_MAX: usize = 256;
 
+/// The parser states for what a program writes: between sequences, after an
+/// escape, inside a control sequence, and waiting out the one byte some escapes
+/// take.
+const GROUND: u8 = 0;
+const ESCAPE: u8 = 1;
+const CONTROL_SEQUENCE: u8 = 2;
+const ESCAPE_ONE: u8 = 3;
+
 const ENTER: u8 = 0x1c;
 const SIGNAL_INTERRUPT: u64 = 2;
 const SIGNAL_STOP: u64 = 20;
@@ -31,7 +39,14 @@ struct Console {
     control: bool,
     interrupt: bool,
     stop: bool,
+    /// Where the parser of the program's output is: between sequences, after an
+    /// escape, inside a control sequence, or waiting out one more byte of a
+    /// two-byte escape.
     escape: u8,
+    /// The numbers a control sequence carried, -1 where the program left one
+    /// out, and how many it gave.
+    parameters: [i32; 4],
+    parameter_count: usize,
 }
 
 static mut CONSOLE: Console = Console {
@@ -45,7 +60,9 @@ static mut CONSOLE: Console = Console {
     control: false,
     interrupt: false,
     stop: false,
-    escape: 0,
+    escape: GROUND,
+    parameters: [-1; 4],
+    parameter_count: 0,
 };
 
 /// Whether the program wants a line at a time and its characters echoed, as
@@ -76,12 +93,6 @@ pub fn read(context: &mut crate::arch::Context, buffer: *mut u8, count: usize) -
                     );
                 }
             }
-            if take == 0 {
-                crate::lib::print_line(&format_args!(
-                    "CONSOLE: nothing to give (asked {}, had {})",
-                    count, available
-                ));
-            }
             console.taken += take;
             if console.taken == console.length {
                 console.length = 0;
@@ -90,49 +101,202 @@ pub fn read(context: &mut crate::arch::Context, buffer: *mut u8, count: usize) -
             }
             return take as i64;
         }
-        crate::lib::print_line(&format_args!(
-            "CONSOLE: waiting for a key (asked {})",
-            count
-        ));
         // Nothing yet. The keyboard interrupt is the only thing that can change
         // that, and a halted processor with interrupts off would never see it.
         crate::arch::interrupts::wait_for_interrupt();
     }
 }
 
-/// Watches what a program writes, for the one sequence the terminal has to
-/// answer: a program asks where the cursor is with `ESC [ 6 n`, and a terminal
-/// answers by putting a report back into the input, as if it had been typed.
-/// A line editor will not hand a line over until that answer arrives.
-pub fn output(byte: u8) {
+/// What a program writes, as the terminal sees it: the escape sequences it
+/// sends are carried out and not drawn, and everything else goes to the screen
+/// and the serial port.
+///
+/// The sequences are the ones a line editor uses: where the cursor is asked for
+/// (`ESC [ 6 n`), where it is put (`ESC [ row ; column H`), what is erased
+/// (`ESC [ J`, `ESC [ K`) and how it moves (`ESC [ A`, `B`, `C`, `D`). A
+/// sequence this screen has no use for, a colour or a mode, is read and
+/// dropped, the way a terminal drops one.
+pub fn write_byte(byte: u8) {
+    crate::drivers::serial::write_byte(byte);
     let console = unsafe { &mut *core::ptr::addr_of_mut!(CONSOLE) };
-    console.escape = match (console.escape, byte) {
-        (0, 0x1b) => 1,
-        (1, b'[') => 2,
-        (2, b'6') => 3,
-        (3, b'n') => {
-            // The report is the answer to the question the program just asked,
-            // so the program has to read it before anything else. It goes in
-            // front of what was typed and not read yet; those characters stay,
-            // because a key typed while the previous command was still running
-            // is the program's next input, not something to throw away. Only a
-            // full line buffer loses anything, and then the oldest bytes go.
-            const REPORT: &[u8] = b"\x1b[1;1R";
-            let unread = console.length - console.taken;
-            let keep = unread.min(LINE_MAX - REPORT.len());
-            console
-                .bytes
-                .copy_within(console.length - keep..console.length, REPORT.len());
-            console.bytes[..REPORT.len()].copy_from_slice(REPORT);
-            console.length = keep + REPORT.len();
-            console.taken = 0;
-            if !console.canonical {
-                console.complete = true;
+    match console.escape {
+        GROUND => match byte {
+            0x1b => console.escape = ESCAPE,
+            0x08 => {
+                let (row, col) = crate::drivers::vga::position();
+                crate::drivers::vga::set_position(row, col.saturating_sub(1));
             }
-            0
+            b'\n' => crate::drivers::vga::line_feed(),
+            b'\r' => {
+                let (row, _) = crate::drivers::vga::position();
+                crate::drivers::vga::set_position(row, 0);
+            }
+            b'\t' => {
+                let (row, col) = crate::drivers::vga::position();
+                crate::drivers::vga::set_position(row, (col / 8 + 1) * 8);
+            }
+            0x07 => {}
+            0x20..=0x7e => crate::drivers::vga::write_byte(byte),
+            // Other control bytes have no effect on this screen.
+            _ => {}
+        },
+        ESCAPE => match byte {
+            b'[' => {
+                console.escape = CONTROL_SEQUENCE;
+                console.parameters = [-1; 4];
+                console.parameter_count = 0;
+            }
+            // Escapes that take one more byte: a character set, a keypad mode,
+            // a line attribute. This screen has none of them.
+            b'(' | b')' | b'*' | b'+' | b'#' | b'%' | b' ' => console.escape = ESCAPE_ONE,
+            _ => console.escape = GROUND,
+        },
+        ESCAPE_ONE => console.escape = GROUND,
+        CONTROL_SEQUENCE => match byte {
+            b'0'..=b'9' => {
+                if console.parameter_count == 0 {
+                    console.parameter_count = 1;
+                }
+                let at = console.parameter_count - 1;
+                if console.parameters[at] < 0 {
+                    console.parameters[at] = 0;
+                }
+                console.parameters[at] =
+                    (console.parameters[at] * 10 + (byte - b'0') as i32).min(9999);
+            }
+            b';' => {
+                if console.parameter_count == 0 {
+                    console.parameter_count = 1;
+                }
+                if console.parameter_count < 4 {
+                    console.parameter_count += 1;
+                }
+            }
+            // A private sequence (`ESC [ ? 7 h`) or an intermediate byte: the
+            // numbers before it are not ones this screen acts on.
+            b'?' | b' ' | b'!' | b'"' | b'>' | b'<' | b'=' => {}
+            0x40..=0x7e => {
+                control_sequence(console, byte);
+                console.escape = GROUND;
+            }
+            _ => console.escape = GROUND,
+        },
+        _ => console.escape = GROUND,
+    }
+}
+
+/// Carries out one control sequence, given the byte that ended it.
+fn control_sequence(console: &mut Console, final_byte: u8) {
+    let (row, col) = crate::drivers::vga::position();
+    let (width, height) = crate::drivers::vga::size();
+    match final_byte {
+        // CUP: put the cursor at a row and a column, counted from one.
+        b'H' | b'f' => {
+            let to_row = parameter(console, 0, 1).saturating_sub(1) as usize;
+            let to_col = parameter(console, 1, 1).saturating_sub(1) as usize;
+            crate::drivers::vga::set_position(to_row, to_col);
         }
-        _ => 0,
-    };
+        // ED: erase the screen from the cursor, to the cursor, or whole.
+        b'J' => match parameter(console, 0, 0) {
+            0 => crate::drivers::vga::erase(row, col, width * height - (row * width + col)),
+            1 => crate::drivers::vga::erase(0, 0, row * width + col + 1),
+            _ => crate::drivers::vga::erase(0, 0, width * height),
+        },
+        // EL: erase part of the line the cursor is on.
+        b'K' => match parameter(console, 0, 0) {
+            0 => crate::drivers::vga::erase(row, col, width - col),
+            1 => crate::drivers::vga::erase(row, 0, col + 1),
+            _ => crate::drivers::vga::erase(row, 0, width),
+        },
+        // CUU, CUD, CUF, CUB: move the cursor without drawing.
+        b'A' => crate::drivers::vga::set_position(
+            row.saturating_sub(parameter(console, 0, 1) as usize),
+            col,
+        ),
+        b'B' => crate::drivers::vga::set_position(row + parameter(console, 0, 1) as usize, col),
+        b'C' => crate::drivers::vga::set_position(row, col + parameter(console, 0, 1) as usize),
+        b'D' => crate::drivers::vga::set_position(
+            row,
+            col.saturating_sub(parameter(console, 0, 1) as usize),
+        ),
+        // DSR: where the cursor is, or what state the terminal is in.
+        b'n' => match parameter(console, 0, 0) {
+            5 => report(b"\x1b[0n"),
+            6 => {
+                let mut buffer = [0u8; 16];
+                let length = cursor_report(&mut buffer, row + 1, col + 1);
+                let (answer, _) = buffer.split_at(length);
+                report(answer);
+            }
+            _ => {}
+        },
+        // SGR, the mode sets and everything else this screen has no use for.
+        _ => {}
+    }
+}
+
+/// The number a control sequence gave for `index`, or `default` when it gave
+/// none.
+fn parameter(console: &Console, index: usize, default: u32) -> u32 {
+    if index < console.parameter_count && console.parameters[index] >= 0 {
+        console.parameters[index] as u32
+    } else {
+        default
+    }
+}
+
+/// Writes a cursor report into `buffer` and returns how long it is:
+/// `ESC [ row ; column R`, counted from one, the way a terminal reports it.
+fn cursor_report(buffer: &mut [u8; 16], row: usize, col: usize) -> usize {
+    let mut length = 0;
+    for byte in [0x1b, b'['] {
+        buffer[length] = byte;
+        length += 1;
+    }
+    length += decimal(row, &mut buffer[length..]);
+    buffer[length] = b';';
+    length += 1;
+    length += decimal(col, &mut buffer[length..]);
+    buffer[length] = b'R';
+    length + 1
+}
+
+/// Writes a number in decimal into `out` and returns how many bytes it took.
+fn decimal(value: usize, out: &mut [u8]) -> usize {
+    let mut digits = [0u8; 5];
+    let mut count = 0;
+    let mut left = value;
+    loop {
+        digits[count] = b'0' + (left % 10) as u8;
+        left /= 10;
+        count += 1;
+        if left == 0 || count == digits.len() {
+            break;
+        }
+    }
+    for index in 0..count {
+        out[index] = digits[count - 1 - index];
+    }
+    count
+}
+
+/// Answers a program's question. The answer goes into its input ahead of
+/// whatever it has not read yet: a line editor waits for it before it hands a
+/// line over, so it has to come first, and the characters typed while the
+/// previous command was running follow it.
+fn report(answer: &[u8]) {
+    let console = unsafe { &mut *core::ptr::addr_of_mut!(CONSOLE) };
+    let unread = console.length - console.taken;
+    let keep = unread.min(LINE_MAX - answer.len());
+    console
+        .bytes
+        .copy_within(console.length - keep..console.length, answer.len());
+    console.bytes[..answer.len()].copy_from_slice(answer);
+    console.length = keep + answer.len();
+    console.taken = 0;
+    if !console.canonical {
+        console.complete = true;
+    }
 }
 
 /// Ends the program in front of the terminal if an interrupt was typed, the way
