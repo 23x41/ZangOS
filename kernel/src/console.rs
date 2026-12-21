@@ -107,6 +107,12 @@ pub fn output(byte: u8) {
         (1, b'[') => 2,
         (2, b'6') => 3,
         (3, b'n') => {
+            // The report is the answer to the question the program just asked,
+            // so anything typed before it was asked would be read as part of
+            // the answer: the report goes first, on its own.
+            console.length = 0;
+            console.taken = 0;
+            console.complete = false;
             reply(b"\x1b[1;1R");
             0
         }
