@@ -125,8 +125,9 @@ pub fn dump_recent() {
 /// Handles one call. The arguments are the program's registers, in the Linux
 /// order: rdi, rsi, rdx, r10, r8, r9.
 pub fn dispatch(number: u64, context: &mut crate::process::Context) -> u64 {
-    // An interrupt typed at the terminal ends the program in front of it,
-    // whether it was waiting for a key or running.
+    // A stop or an interrupt typed at the terminal, delivered to the program in
+    // front of it, whether it was waiting for a key or running.
+    crate::console::stop_now(context);
     crate::console::interrupt_now(context);
     unsafe {
         core::ptr::write(core::ptr::addr_of_mut!(LAST), number);
@@ -152,7 +153,14 @@ pub fn dispatch(number: u64, context: &mut crate::process::Context) -> u64 {
         SYS_GETPGRP | SYS_GETPGID | SYS_GETSID => crate::process::current(),
         // Signals are not delivered yet; a program that sends one to itself is
         // not stopped by it.
-        SYS_KILL => 0,
+        // A continue is the one signal that does something: it gives a stopped
+        // process the machine back.
+        SYS_KILL => {
+            if second == 18 {
+                crate::process::continue_process(if first as i64 > 0 { first } else { 0 });
+            }
+            0
+        }
         SYS_CLOSE => close(first) as u64,
         SYS_FSTAT => fstat(first, second as *mut u8) as u64,
         SYS_MMAP => mmap(second as usize) as u64,

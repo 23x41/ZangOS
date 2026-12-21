@@ -60,6 +60,9 @@ struct Process {
     pid: u64,
     parent: u64,
     exited: bool,
+    /// A process the terminal stopped. It keeps its memory and its place; it
+    /// just does not get the machine until it is continued.
+    stopped: bool,
     status: i64,
     waiting: bool,
     waiting_on: u64,
@@ -89,6 +92,7 @@ const EMPTY: Process = Process {
     pid: 0,
     parent: 0,
     exited: false,
+    stopped: false,
     status: 0,
     waiting: false,
     waiting_on: 0,
@@ -153,6 +157,50 @@ pub fn start(space: Space) {
 
 pub fn current() -> u64 {
     unsafe { (*entry(running())).pid }
+}
+
+/// Stops a process the terminal asked to stop, and gives the machine away. A
+/// parent waiting for it gets the news, the way it gets an exit.
+pub fn stop(context: &Context, status: i64) -> ! {
+    let index = running();
+    let me = unsafe { *entry(index) };
+    unsafe {
+        (*entry(index)).stopped = true;
+        (*entry(index)).status = status;
+        (*entry(index)).context = *context;
+    }
+    for other in 0..MAX {
+        let parent = unsafe { *entry(other) };
+        if !parent.used || parent.pid != me.parent || !parent.waiting {
+            continue;
+        }
+        if parent.waiting_on != me.pid {
+            continue;
+        }
+        unsafe {
+            let at = paging::physical(&parent.space, parent.status_at);
+            core::ptr::write_volatile(at as *mut i32, encode(status));
+            let back = entry(other);
+            (*back).waiting = false;
+            (*back).context.rax = me.pid;
+            CURRENT = other;
+            paging::enter(&parent.space);
+            crate::usermode::resume(&(*back).context)
+        }
+    }
+    block(context)
+}
+
+/// Continues a stopped process, so it carries on where it was stopped.
+pub fn continue_process(pid: u64) {
+    for index in 0..MAX {
+        unsafe {
+            let process = entry(index);
+            if (*process).used && (*process).stopped && (pid == 0 || (*process).pid == pid) {
+                (*process).stopped = false;
+            }
+        }
+    }
 }
 
 /// Stops the running process until something wakes it, and gives the machine to
@@ -319,7 +367,7 @@ pub fn wait(context: &Context, wanted: i64, status_at: u64) -> u64 {
         if wanted > 0 && process.pid as i64 != wanted {
             continue;
         }
-        if process.exited {
+        if process.exited || process.stopped {
             found = Some(index);
             break;
         }
@@ -329,6 +377,14 @@ pub fn wait(context: &Context, wanted: i64, status_at: u64) -> u64 {
         return NO_CHILD;
     };
     let child = unsafe { *entry(index) };
+    if child.stopped {
+        unsafe {
+            let parent = entry(running());
+            (*parent).waiting = false;
+            core::ptr::write_volatile(status_at as *mut i32, encode(child.status));
+        }
+        return child.pid;
+    }
     if child.exited {
         unsafe {
             let parent = entry(running());
@@ -373,7 +429,7 @@ fn next_runnable(from: usize) -> Option<usize> {
     for step in 1..=MAX {
         let index = (from + step) % MAX;
         let process = unsafe { *entry(index) };
-        if process.used && !process.exited && !process.waiting {
+        if process.used && !process.exited && !process.waiting && !process.stopped {
             return Some(index);
         }
     }
