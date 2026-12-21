@@ -181,6 +181,10 @@ pub extern "C" fn kmain() -> ! {
             if name.is(b'n') {
                 run_program_with("busybox", &["busybox", "sh", "-c", "ls /docs"]);
             }
+            if name.is(b'v') {
+                // What the kernel says the standard input is.
+                run_program("tty");
+            }
             if name.is(b'j') {
                 // A copy of a descriptor, used after the original is closed.
                 run_program("dup");
