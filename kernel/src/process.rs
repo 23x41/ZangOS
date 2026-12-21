@@ -63,6 +63,10 @@ struct Process {
     /// A process the terminal stopped. It keeps its memory and its place; it
     /// just does not get the machine until it is continued.
     stopped: bool,
+    /// Whether the parent has already been told about this stop. A stop is
+    /// news once: a parent that asks again hears nothing new, the way it would
+    /// from any other system.
+    stop_reported: bool,
     status: i64,
     waiting: bool,
     waiting_on: u64,
@@ -93,6 +97,7 @@ const EMPTY: Process = Process {
     parent: 0,
     exited: false,
     stopped: false,
+    stop_reported: false,
     status: 0,
     waiting: false,
     waiting_on: 0,
@@ -164,7 +169,6 @@ pub fn current() -> u64 {
 pub fn stop(context: &Context, status: i64) -> ! {
     let index = running();
     let me = unsafe { *entry(index) };
-    dump();
     unsafe {
         (*entry(index)).stopped = true;
         (*entry(index)).status = status;
@@ -178,7 +182,7 @@ pub fn stop(context: &Context, status: i64) -> ! {
         if parent.waiting_on != me.pid {
             continue;
         }
-        crate::print_line(&format_args!("STOP: telling parent {}", me.parent));
+
         unsafe {
             let at = paging::physical(&parent.space, parent.status_at);
             // A stopped status is already in the shape a waiting parent reads:
@@ -193,7 +197,6 @@ pub fn stop(context: &Context, status: i64) -> ! {
             crate::usermode::resume(&(*back).context)
         }
     }
-    crate::print_line(&format_args!("STOP: nobody was waiting for {}", me.pid));
     block(context)
 }
 
@@ -225,6 +228,7 @@ pub fn continue_process(pid: u64) {
             let process = entry(index);
             if (*process).used && (*process).stopped && (pid == 0 || (*process).pid == pid) {
                 (*process).stopped = false;
+                (*process).stop_reported = false;
                 crate::print_line(&format_args!(
                     "CONTINUE: process {} runs again",
                     (*process).pid
@@ -387,7 +391,9 @@ pub fn fork(context: &Context) -> Result<u64, ()> {
 /// any child. If the child has already ended, its status is written to
 /// `status_at` and its pid comes back. If it has not run yet, the kernel gives
 /// it the machine and this call does not return here.
-pub fn wait(context: &Context, wanted: i64, status_at: u64) -> u64 {
+pub fn wait(context: &Context, wanted: i64, status_at: u64, options: u64) -> u64 {
+    // WNOHANG: ask, do not wait.
+    let no_hang = options & 1 != 0;
     let me = current();
     let mut found = None;
     for index in 0..MAX {
@@ -405,23 +411,34 @@ pub fn wait(context: &Context, wanted: i64, status_at: u64) -> u64 {
         found.get_or_insert(index);
     }
     let Some(index) = found else {
-        crate::print_line(&format_args!("WAIT: no child of {}", me));
         return NO_CHILD;
     };
-    crate::print_line(&format_args!(
-        "WAIT: child {} exited {} stopped {}",
-        unsafe { (*entry(index)).pid },
-        unsafe { (*entry(index)).exited },
-        unsafe { (*entry(index)).stopped }
-    ));
     let child = unsafe { *entry(index) };
     if child.stopped {
+        if child.stop_reported {
+            // Already told: there is no more news about this stop.
+            if no_hang {
+                return 0;
+            }
+            unsafe {
+                let parent = entry(running());
+                (*parent).waiting = true;
+                (*parent).waiting_on = 0;
+                (*parent).context = *context;
+            }
+            block(context)
+        }
         unsafe {
             let parent = entry(running());
             (*parent).waiting = false;
+            (*parent).waiting_on = 0;
             core::ptr::write_volatile(status_at as *mut i32, child.status as i32);
+            (*entry(index)).stop_reported = true;
         }
         return child.pid;
+    }
+    if no_hang {
+        return 0;
     }
     if child.exited {
         unsafe {
