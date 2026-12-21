@@ -10,7 +10,11 @@ use crate::disk;
 const SUPERBLOCK_LBA: u32 = 201;
 const MAGIC: &[u8; 4] = b"ZFS1";
 const NAME_SIZE: usize = 16;
-const ENTRY_SIZE: usize = 24;
+const ENTRY_SIZE: usize = 32;
+/// The parent of an entry at the top of the tree.
+const ROOT: u32 = u32::MAX;
+/// A directory entry's kind; a file is 0.
+const KIND_DIRECTORY: u32 = 1;
 pub const MAX_FILES: usize = 20;
 const MAX_CONTENTS: usize = 16384;
 
@@ -20,6 +24,9 @@ pub struct File {
     name_len: usize,
     pub lba: u32,
     pub size: u32,
+    /// The directory this entry lives in; `ROOT` is the top.
+    pub parent: u32,
+    kind: u32,
 }
 
 impl File {
@@ -28,7 +35,13 @@ impl File {
         name_len: 0,
         lba: 0,
         size: 0,
+        parent: ROOT,
+        kind: 0,
     };
+
+    pub fn is_dir(&self) -> bool {
+        self.kind == KIND_DIRECTORY
+    }
 
     pub fn name(&self) -> &str {
         core::str::from_utf8(&self.name[..self.name_len]).unwrap_or("?")
@@ -61,16 +74,28 @@ pub fn mount() -> Result<usize, &'static str> {
                 .position(|byte| *byte == 0)
                 .unwrap_or(NAME_SIZE);
             file.lba = u32::from_le_bytes([
-                superblock[base + 16],
-                superblock[base + 17],
-                superblock[base + 18],
-                superblock[base + 19],
+                superblock[base + NAME_SIZE],
+                superblock[base + NAME_SIZE + 1],
+                superblock[base + NAME_SIZE + 2],
+                superblock[base + NAME_SIZE + 3],
             ]);
             file.size = u32::from_le_bytes([
-                superblock[base + 20],
-                superblock[base + 21],
-                superblock[base + 22],
-                superblock[base + 23],
+                superblock[base + NAME_SIZE + 4],
+                superblock[base + NAME_SIZE + 5],
+                superblock[base + NAME_SIZE + 6],
+                superblock[base + NAME_SIZE + 7],
+            ]);
+            file.parent = u32::from_le_bytes([
+                superblock[base + NAME_SIZE + 8],
+                superblock[base + NAME_SIZE + 9],
+                superblock[base + NAME_SIZE + 10],
+                superblock[base + NAME_SIZE + 11],
+            ]);
+            file.kind = u32::from_le_bytes([
+                superblock[base + NAME_SIZE + 12],
+                superblock[base + NAME_SIZE + 13],
+                superblock[base + NAME_SIZE + 14],
+                superblock[base + NAME_SIZE + 15],
             ]);
             let files = core::ptr::addr_of_mut!(FILES) as *mut File;
             files.add(index).write(file);
@@ -80,16 +105,71 @@ pub fn mount() -> Result<usize, &'static str> {
     Ok(count)
 }
 
-/// Finds a file by name.
-pub fn find(name: &str) -> Option<usize> {
+/// Finds an entry by path, walking one directory at a time.
+pub fn resolve(path: &str) -> Option<usize> {
+    let mut parent = ROOT;
+    let mut found = None;
+    for part in path.split('/') {
+        if part.is_empty() || part == "." {
+            continue;
+        }
+        let index = find_in(part, parent)?;
+        parent = index as u32;
+        found = Some(index);
+    }
+    found
+}
+
+/// Finds a name in one directory.
+fn find_in(name: &str, parent: u32) -> Option<usize> {
     for index in 0..unsafe { COUNT } {
-        if let Some(file) = get(index) {
-            if file.name() == name {
-                return Some(index);
-            }
+        let file = get(index)?;
+        if file.parent == parent && file.name() == name {
+            return Some(index);
         }
     }
     None
+}
+
+/// Finds an entry by name at the top of the tree.
+pub fn find(name: &str) -> Option<usize> {
+    resolve(name)
+}
+
+/// The full path of an entry, built by walking up to the top.
+pub fn path(index: usize) -> &'static str {
+    static mut BUFFER: [u8; 96] = [0; 96];
+    let mut chain = [0usize; 8];
+    let mut depth = 0;
+    let mut at = index;
+    loop {
+        if depth == chain.len() {
+            break;
+        }
+        chain[depth] = at;
+        depth += 1;
+        let Some(file) = get(at) else { break };
+        if file.parent == ROOT {
+            break;
+        }
+        at = file.parent as usize;
+    }
+    let buffer = unsafe { &mut *core::ptr::addr_of_mut!(BUFFER) };
+    let mut written = 0;
+    for step in (0..depth).rev() {
+        let Some(file) = get(chain[step]) else {
+            continue;
+        };
+        if step != depth - 1 && written < buffer.len() {
+            buffer[written] = b'/';
+            written += 1;
+        }
+        let name = file.name().as_bytes();
+        let take = name.len().min(buffer.len() - written);
+        buffer[written..written + take].copy_from_slice(&name[..take]);
+        written += take;
+    }
+    core::str::from_utf8(&buffer[..written]).unwrap_or("?")
 }
 
 pub fn get(index: usize) -> Option<&'static File> {
@@ -163,7 +243,12 @@ fn save_directory() -> Result<(), &'static str> {
     for index in 0..unsafe { COUNT } {
         let Some(file) = get(index) else { continue };
         let base = 8 + index * ENTRY_SIZE;
-        superblock[base + 20..base + 24].copy_from_slice(&file.size.to_le_bytes());
+        superblock[base + NAME_SIZE + 4..base + NAME_SIZE + 8]
+            .copy_from_slice(&file.size.to_le_bytes());
+        superblock[base + NAME_SIZE + 8..base + NAME_SIZE + 12]
+            .copy_from_slice(&file.parent.to_le_bytes());
+        superblock[base + NAME_SIZE + 12..base + NAME_SIZE + 16]
+            .copy_from_slice(&file.kind.to_le_bytes());
     }
     disk::write_sector(SUPERBLOCK_LBA, &superblock)
 }

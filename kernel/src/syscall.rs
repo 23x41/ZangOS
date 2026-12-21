@@ -199,7 +199,7 @@ fn open(path: *const u8, length: usize) -> i64 {
     let name = unsafe { core::slice::from_raw_parts(path, length.min(64)) };
     let name = core::str::from_utf8(name).unwrap_or("");
     let name = name.strip_prefix('/').unwrap_or(name);
-    let Some(index) = fs::find(name) else {
+    let Some(index) = fs::resolve(name) else {
         return ENOENT;
     };
     for slot in 0..MAX_FDS {
