@@ -110,7 +110,21 @@ impl Model {
 }
 
 /// Reads one sector by logical block address.
+/// Reads one sector, trying again if the drive does not answer at once. A
+/// single busy answer used to reach a program as "no such file", because the
+/// path that was being resolved lived in the sector that was not read.
 pub fn read_sector(lba: u32) -> Result<[u8; SECTOR_SIZE], &'static str> {
+    let mut last = "the drive did not answer";
+    for _ in 0..4 {
+        match read_once(lba) {
+            Ok(sector) => return Ok(sector),
+            Err(reason) => last = reason,
+        }
+    }
+    Err(last)
+}
+
+fn read_once(lba: u32) -> Result<[u8; SECTOR_SIZE], &'static str> {
     unsafe {
         wait_until_ready().ok_or("the drive stayed busy")?;
         Port(DRIVE).write(0xE0 | ((lba >> 24) as u8 & 0x0F));
