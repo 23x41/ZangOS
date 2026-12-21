@@ -50,6 +50,7 @@ DIRECTORIES = [
             ("mkdir", b"/busybox", KIND_SYMLINK),
             ("rmdir", b"/busybox", KIND_SYMLINK),
             ("rm", b"/busybox", KIND_SYMLINK),
+            ("mv", b"/busybox", KIND_SYMLINK),
         ],
     ),
 ]

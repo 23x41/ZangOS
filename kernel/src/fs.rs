@@ -311,6 +311,45 @@ pub fn remove(index: usize) -> Result<(), &'static str> {
     save_directory()
 }
 
+/// Moves an entry to another name, and to another directory when the new name
+/// is in one. The entry keeps its contents; only the directory entry changes.
+pub fn rename(index: usize, name: &str, parent: u32) -> Result<(), &'static str> {
+    if name.is_empty() || name.len() >= NAME_SIZE {
+        return Err("the name does not fit");
+    }
+    let Some(file) = get(index) else {
+        return Err("no such file");
+    };
+    if find_in(name, parent).is_some_and(|other| other != index) {
+        return Err("the name is taken");
+    }
+    if file.is_dir() {
+        // A directory cannot be moved inside itself: walking up from the new
+        // home would then never reach the top.
+        let mut at = parent;
+        let mut steps = 0;
+        while at != ROOT && steps < MAX_FILES {
+            if at == index as u32 {
+                return Err("a directory cannot go inside itself");
+            }
+            let Some(entry) = get(at as usize) else { break };
+            at = entry.parent;
+            steps += 1;
+        }
+    }
+    let bytes = name.as_bytes();
+    unsafe {
+        let files = core::ptr::addr_of_mut!(FILES) as *mut File;
+        let entry = files.add(index);
+        let mut fresh = [0u8; NAME_SIZE];
+        fresh[..bytes.len()].copy_from_slice(bytes);
+        (*entry).name = fresh;
+        (*entry).name_len = bytes.len();
+        (*entry).parent = parent;
+    }
+    save_directory()
+}
+
 /// Empties a file, for a program that opens it to write it again.
 pub fn truncate(index: usize) -> Result<(), &'static str> {
     let Some(file) = get(index) else {
