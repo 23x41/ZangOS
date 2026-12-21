@@ -78,6 +78,13 @@ pub fn read(buffer: *mut u8, count: usize) -> i64 {
     }
 }
 
+/// Whether a program can read something right now without waiting.
+pub fn available() -> bool {
+    poll();
+    let console = unsafe { &*core::ptr::addr_of!(CONSOLE) };
+    console.complete && console.length > console.taken
+}
+
 /// Turns the scancodes the keyboard queued into characters.
 pub fn poll() {
     while let Some(scancode) = crate::keyboard::pop() {
