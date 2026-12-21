@@ -6,7 +6,12 @@
 //! asks for bytes, blocks and lines. They reach the hardware through
 //! `crate::arch::port`, the one place that knows how a port is written.
 
-pub mod console;
+//! The terminal and the serial port are in `tty/`, which is where Linux 7.3.10
+//! keeps them; the names the rest of the kernel knows them by are re-exported
+//! here.
+
 pub mod disk;
-pub mod serial;
+pub mod tty;
 pub mod vga;
+
+pub use tty::{console, serial};
