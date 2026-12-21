@@ -63,6 +63,11 @@ struct Process {
     /// A process the terminal stopped. It keeps its memory and its place; it
     /// just does not get the machine until it is continued.
     stopped: bool,
+    /// The base of this process's thread pointer. It lives in a register of the
+    /// machine, not in memory, so it is kept here and put back whenever the
+    /// machine is handed to this process - otherwise one program's thread
+    /// pointer follows another program into its own code.
+    fs_base: u64,
     /// Whether the parent has already been told about this stop. A stop is
     /// news once: a parent that asks again hears nothing new, the way it would
     /// from any other system.
@@ -97,6 +102,7 @@ const EMPTY: Process = Process {
     parent: 0,
     exited: false,
     stopped: false,
+    fs_base: 0,
     stop_reported: false,
     status: 0,
     waiting: false,
@@ -200,6 +206,23 @@ pub fn stop(context: &Context, status: i64) -> ! {
     block(context)
 }
 
+/// Remembers the thread pointer of the running process, so it survives a
+/// switch to another one.
+pub fn set_fs_base(base: u64) {
+    unsafe {
+        (*entry(running())).fs_base = base;
+    }
+    crate::usermode::set_fs_base(base);
+}
+
+/// Gives the machine to a process: its own thread pointer first, then its
+/// registers.
+pub fn resume_at(index: usize) -> ! {
+    let process = unsafe { *entry(index) };
+    crate::usermode::set_fs_base(process.fs_base);
+    unsafe { crate::usermode::resume(&process.context) }
+}
+
 /// Continues a stopped process, so it carries on where it was stopped.
 pub fn continue_process(pid: u64) {
     for index in 0..MAX {
@@ -233,7 +256,7 @@ pub fn block(context: &Context) -> ! {
                 CURRENT = index;
                 let next = *entry(index);
                 paging::enter(&next.space);
-                crate::usermode::resume(&next.context)
+                resume_at(index)
             }
         }
         // Nothing else can run: wait for the clock and look again.
@@ -356,6 +379,7 @@ pub fn fork(context: &Context) -> Result<u64, ()> {
             // A copy of a process has the same descriptors open as the one it
             // was copied from.
             fds: parent.fds,
+            fs_base: parent.fs_base,
             context: child_context,
             heap_top: parent.heap_top,
             mmap_top: parent.mmap_top,
@@ -437,7 +461,7 @@ pub fn wait(context: &Context, wanted: i64, status_at: u64, options: u64) -> u64
         CURRENT = index;
         paging::enter(&child.space);
     }
-    crate::usermode::resume(&child.context)
+    resume_at(index)
 }
 
 /// Hands the machine to the next runnable process, if there is one. Called from
@@ -455,6 +479,8 @@ pub fn preempt(context: Context) -> Option<(Space, Context)> {
         CURRENT = index;
     }
     let process = unsafe { *entry(index) };
+    // The next process's thread pointer goes with it.
+    crate::usermode::set_fs_base(process.fs_base);
     Some((process.space, process.context))
 }
 

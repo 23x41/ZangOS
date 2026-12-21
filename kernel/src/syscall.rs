@@ -637,7 +637,7 @@ fn gettimeofday(out: *mut u8) -> u64 {
 fn arch_prctl(code: u64, address: u64) -> u64 {
     match code {
         0x1002 => {
-            crate::usermode::set_fs_base(address);
+            crate::process::set_fs_base(address);
             0
         }
         0x1001 => crate::usermode::fs_base(),
