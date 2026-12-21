@@ -241,6 +241,14 @@ fn reset() {
         core::ptr::write(core::ptr::addr_of_mut!(HEAP_TOP), HEAP_START);
         core::ptr::write(core::ptr::addr_of_mut!(MMAP_TOP), MMAP_START);
     }
+    // A program is promised that the memory it asks for is zero. The heap and
+    // the mmap region were the old program's, and it wrote in them, so they are
+    // cleared before the new program can ask.
+    let space = crate::process::space();
+    let heap = crate::paging::physical(&space, HEAP_START) as *mut u8;
+    unsafe {
+        core::ptr::write_bytes(heap, 0, (MMAP_END - HEAP_START) as usize);
+    }
 }
 
 fn write(fd: u64, buffer: *const u8, count: usize) -> i64 {
