@@ -17,7 +17,7 @@ const PAGE: u64 = 4096;
 // can still reach a window's memory by its physical address, which is what the
 // loader copies through.
 const FRAME_START: u64 = 0x0180_0000; // 24 MiB: above the kernel and its stack
-const FRAME_END: u64 = 0x0400_0000; // 64 MiB
+const FRAME_END: u64 = 0x0780_0000; // 120 MiB of the 128 MiB the machine has
 
 const PRESENT: u64 = 0x1;
 const WRITABLE: u64 = 0x2;
@@ -44,7 +44,9 @@ pub fn create() -> Option<Space> {
         // the page the program touches.
         write(pml4, pdpt | PRESENT | WRITABLE | USER);
         write(pdpt, pd | PRESENT | WRITABLE | USER);
-        for index in 0..32 {
+        // The kernel reaches frames by their own address, so the identity map
+        // has to cover every frame the allocator hands out.
+        for index in 0..(FRAME_END / 0x20_0000) {
             write(
                 pd + index * 8,
                 (index * 0x20_0000) | PRESENT | WRITABLE | LARGE,
