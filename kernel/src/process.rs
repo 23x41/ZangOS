@@ -220,7 +220,7 @@ pub fn set_fs_base(base: u64) {
 pub fn resume_at(index: usize) -> ! {
     let process = unsafe { *entry(index) };
     crate::usermode::set_fs_base(process.fs_base);
-    unsafe { crate::usermode::resume(&process.context) }
+    crate::usermode::resume(&process.context)
 }
 
 /// Continues a stopped process, so it carries on where it was stopped.
