@@ -23,7 +23,7 @@ pub const ROOT_ID: u32 = ROOT;
 const KIND_DIRECTORY: u32 = 1;
 /// A link: the entry's data is the path it stands for.
 const KIND_SYMLINK: u32 = 2;
-pub const MAX_FILES: usize = 20;
+pub const MAX_FILES: usize = 32;
 /// The largest program the loader can hold. A static busybox is around a
 /// megabyte, so this is well above what the loader needed before.
 const MAX_CONTENTS: usize = 4 * 1024 * 1024;
