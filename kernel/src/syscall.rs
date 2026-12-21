@@ -37,6 +37,11 @@ pub const SYS_LSTAT: u64 = 6;
 pub const SYS_MUNMAP: u64 = 11;
 pub const SYS_GETCWD: u64 = 79;
 pub const SYS_CHDIR: u64 = 80;
+pub const SYS_MKDIR: u64 = 83;
+pub const SYS_RMDIR: u64 = 84;
+pub const SYS_UNLINK: u64 = 87;
+pub const SYS_MKDIRAT: u64 = 258;
+pub const SYS_UNLINKAT: u64 = 263;
 pub const SYS_GETTIMEOFDAY: u64 = 96;
 pub const SYS_NEWFSTATAT: u64 = 262;
 pub const SYS_CLOCK_GETTIME: u64 = 228;
@@ -58,6 +63,9 @@ pub const SYS_WAIT4: u64 = 61;
 
 const ENOENT: i64 = -2;
 const EACCES: i64 = -13;
+const EEXIST: i64 = -17;
+const ENOTEMPTY: i64 = -39;
+const EBUSY: i64 = -16;
 const EBADF: i64 = -9;
 const ENOMEM: i64 = -12;
 const EAGAIN: i64 = -11;
@@ -188,6 +196,10 @@ pub fn dispatch(number: u64, context: &mut crate::process::Context) -> u64 {
         SYS_MUNMAP => 0,
         SYS_GETCWD => getcwd(first as *mut u8, second as usize),
         SYS_CHDIR => chdir(first as *const u8) as u64,
+        SYS_MKDIR => make_directory(first as *const u8) as u64,
+        SYS_RMDIR | SYS_UNLINK => remove_entry(first as *const u8) as u64,
+        SYS_MKDIRAT => make_directory(second as *const u8) as u64,
+        SYS_UNLINKAT => remove_entry(second as *const u8) as u64,
         SYS_GETTIMEOFDAY => gettimeofday(first as *mut u8),
         SYS_CLOCK_GETTIME => clock_gettime(second as *mut u8),
         SYS_GETDENTS64 => getdents64(first, second as *mut u8, third as usize) as u64,
@@ -669,6 +681,53 @@ fn chdir(path: *const u8) -> i64 {
     }
     crate::process::set_cwd(index as u32);
     0
+}
+
+/// Makes a directory, in the directory its name points into.
+fn make_directory(path: *const u8) -> i64 {
+    let name = c_string(path).0;
+    let name = core::str::from_utf8(name).unwrap_or("");
+    let (where_, leaf) = split_path(name);
+    let Some(parent) = resolve_path(where_) else {
+        return ENOENT;
+    };
+    let parent = if parent == fs::ROOT_INDEX {
+        crate::fs::ROOT_ID
+    } else {
+        parent as u32
+    };
+    match fs::create(leaf, parent, fs::KIND_DIRECTORY) {
+        Ok(_) => 0,
+        Err(reason) => {
+            if reason == "the name is taken" {
+                EEXIST
+            } else {
+                EACCES
+            }
+        }
+    }
+}
+
+/// Removes a file or an empty directory.
+fn remove_entry(path: *const u8) -> i64 {
+    let name = c_string(path).0;
+    let name = core::str::from_utf8(name).unwrap_or("");
+    let Some(index) = resolve_path(name) else {
+        return ENOENT;
+    };
+    if index == fs::ROOT_INDEX {
+        return EBUSY;
+    }
+    match fs::remove(index) {
+        Ok(()) => 0,
+        Err(reason) => {
+            if reason == "the directory is not empty" {
+                ENOTEMPTY
+            } else {
+                ENOENT
+            }
+        }
+    }
 }
 
 /// Splits a path into the directory part and the name in it.

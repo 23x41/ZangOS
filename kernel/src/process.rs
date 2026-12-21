@@ -470,6 +470,9 @@ pub fn wait(context: &Context, wanted: i64, status_at: u64, options: u64) -> u64
             (*parent).waiting = false;
             core::ptr::write_volatile(status_at as *mut i32, encode(child.status));
             entry(index).write(EMPTY);
+            // The child is gone for good now, so its memory goes back to be
+            // handed to the next process instead of being lost.
+            crate::paging::destroy(child.space);
         }
         return child.pid;
     }
