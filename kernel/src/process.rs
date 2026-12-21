@@ -68,6 +68,9 @@ struct Process {
     /// machine is handed to this process - otherwise one program's thread
     /// pointer follows another program into its own code.
     fs_base: u64,
+    /// The directory this process is working in, as the id a child entry names
+    /// as its parent.
+    cwd: u32,
     /// Whether the parent has already been told about this stop. A stop is
     /// news once: a parent that asks again hears nothing new, the way it would
     /// from any other system.
@@ -103,6 +106,7 @@ const EMPTY: Process = Process {
     exited: false,
     stopped: false,
     fs_base: 0,
+    cwd: crate::fs::ROOT_ID,
     stop_reported: false,
     status: 0,
     waiting: false,
@@ -204,6 +208,17 @@ pub fn stop(context: &Context, status: i64) -> ! {
         }
     }
     block(context)
+}
+
+/// The directory the running process is working in.
+pub fn cwd() -> u32 {
+    unsafe { (*entry(running())).cwd }
+}
+
+pub fn set_cwd(at: u32) {
+    unsafe {
+        (*entry(running())).cwd = at;
+    }
 }
 
 /// Remembers the thread pointer of the running process, so it survives a
@@ -380,6 +395,7 @@ pub fn fork(context: &Context) -> Result<u64, ()> {
             // was copied from.
             fds: parent.fds,
             fs_base: parent.fs_base,
+            cwd: parent.cwd,
             context: child_context,
             heap_top: parent.heap_top,
             mmap_top: parent.mmap_top,

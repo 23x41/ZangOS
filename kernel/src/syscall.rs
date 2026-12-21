@@ -36,6 +36,7 @@ pub const SYS_STAT: u64 = 4;
 pub const SYS_LSTAT: u64 = 6;
 pub const SYS_MUNMAP: u64 = 11;
 pub const SYS_GETCWD: u64 = 79;
+pub const SYS_CHDIR: u64 = 80;
 pub const SYS_GETTIMEOFDAY: u64 = 96;
 pub const SYS_NEWFSTATAT: u64 = 262;
 pub const SYS_CLOCK_GETTIME: u64 = 228;
@@ -181,6 +182,7 @@ pub fn dispatch(number: u64, context: &mut crate::process::Context) -> u64 {
         }
         SYS_MUNMAP => 0,
         SYS_GETCWD => getcwd(first as *mut u8, second as usize),
+        SYS_CHDIR => chdir(first as *const u8) as u64,
         SYS_GETTIMEOFDAY => gettimeofday(first as *mut u8),
         SYS_CLOCK_GETTIME => clock_gettime(second as *mut u8),
         SYS_GETDENTS64 => getdents64(first, second as *mut u8, third as usize) as u64,
@@ -258,7 +260,7 @@ fn execve(path: *const u8, length: usize, argv: u64) -> u64 {
         arguments[count][..take].copy_from_slice(&bytes[..take]);
         count += 1;
     }
-    let Some(index) = fs::find(name) else {
+    let Some(index) = resolve_path(name) else {
         crate::print_line(&format_args!("EXEC: no program called {}", name));
         return ENOENT as u64;
     };
@@ -571,8 +573,7 @@ const MODE_DIRECTORY: u32 = S_IFDIR | 0o755;
 fn stat(path: *const u8, length: usize, out: *mut u8) -> i64 {
     let name = unsafe { core::slice::from_raw_parts(path, length.min(64)) };
     let name = core::str::from_utf8(name).unwrap_or("");
-    let name = name.strip_prefix('/').unwrap_or(name);
-    let Some(index) = fs::resolve(name) else {
+    let Some(index) = resolve_path(name) else {
         return ENOENT;
     };
     let root = index == fs::ROOT_INDEX;
@@ -606,11 +607,66 @@ fn getcwd(buffer: *mut u8, size: usize) -> u64 {
     if size < 2 {
         return EINVAL as u64;
     }
-    unsafe {
-        core::ptr::write_volatile(buffer, b'/');
-        core::ptr::write_volatile(buffer.add(1), 0);
+    let mut path = [0u8; 256];
+    let current = crate::process::cwd();
+    let length = if current == crate::fs::ROOT_ID {
+        path[0] = b'/';
+        1
+    } else {
+        // The working directory is named by the id its children carry, which is
+        // the index of the directory's own entry.
+        let index = current as usize;
+        if index >= fs::count() {
+            return ENOENT as u64;
+        }
+        if index == usize::MAX {
+            return ENOENT as u64;
+        }
+        match fs::path_of(index, &mut path) {
+            Some(length) => length,
+            None => return EINVAL as u64,
+        }
+    };
+    if length + 1 > size {
+        return EINVAL as u64;
     }
+    for (offset, byte) in path[..length].iter().enumerate() {
+        unsafe { core::ptr::write_volatile(buffer.add(offset), *byte) };
+    }
+    unsafe { core::ptr::write_volatile(buffer.add(length), 0) };
     buffer as u64
+}
+
+/// Changes the directory a program works in. The path may be absolute or
+/// relative to where the program already is.
+fn chdir(path: *const u8) -> i64 {
+    let name = c_string(path).0;
+    let name = core::str::from_utf8(name).unwrap_or("");
+    let Some(index) = resolve_path(name) else {
+        return ENOENT;
+    };
+    if index == fs::ROOT_INDEX {
+        crate::process::set_cwd(crate::fs::ROOT_ID);
+        return 0;
+    }
+    let Some(entry) = fs::get(index) else {
+        return ENOENT;
+    };
+    if !entry.is_dir() {
+        return ENOTDIR;
+    }
+    crate::process::set_cwd(index as u32);
+    0
+}
+
+/// Resolves a path from where the program is working, unless it starts at the
+/// top.
+fn resolve_path(name: &str) -> Option<usize> {
+    if name.starts_with('/') {
+        fs::resolve(name)
+    } else {
+        fs::resolve_in(name, crate::process::cwd())
+    }
 }
 
 /// The wall clock, counted from boot: the timer ticks a hundred times a second.
@@ -760,7 +816,7 @@ fn open(path: *const u8) -> i64 {
     let index = if is_terminal_name(name) {
         CONSOLE_FILE
     } else {
-        let Some(index) = fs::resolve(name) else {
+        let Some(index) = resolve_path(name) else {
             return ENOENT;
         };
         index

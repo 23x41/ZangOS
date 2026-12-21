@@ -358,6 +358,30 @@ SESSIONS = [
         "absent": [],
     },
     {
+        # A directory the shell can change into: cd, pwd from there, a relative
+        # listing, and a relative open of a file in it.
+        "name": "cwd",
+        "wait": ["TICKS: 200"],
+        "keys": [("q", "ELF: loaded /busybox")],
+        "type": [
+            "c", "d", "spc", "slash", "d", "o", "c", "s", "ret",
+            "p", "w", "d", "ret",
+            "l", "s", "ret",
+            "c", "a", "t", "spc", "r", "e", "a", "d", "m", "e", "dot",
+            "t", "x", "t", "ret",
+        ],
+        "expect": [
+            "/docs",
+            "readme.txt",
+            "docs/readme.txt: a file in a directory",
+        ],
+        "absent": [
+            "unknown number",
+            "can't cd",
+            "No such file",
+        ],
+    },
+    {
         "name": "fault",
         "keys": [("f", "KEY: f")],
         "expect": ["FAULT: breakpoint (vector 3"],
