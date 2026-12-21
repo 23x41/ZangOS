@@ -261,10 +261,12 @@ SESSIONS = [
         # it: the terminal never hands the character over, it ends the program.
         "name": "interrupt",
         "wait": ["TICKS: 200"],
-        "keys": [("h", "ELF: loaded /signals")],
+        "keys": [("r", "ELF: loaded /busybox")],
         "type": ["ctrl-c"],
+        # busybox installs its own handler, so the interrupt reaches it rather
+        # than ending the program outright.
         "expect": [
-            "SIGNAL: interrupt, process 1 ends",
+            "SIGNAL: interrupt, calling the handler in process 1",
         ],
     },
     {
