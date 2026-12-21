@@ -255,7 +255,7 @@ pub fn create(name: &str, parent: u32, kind: u32) -> Result<usize, &'static str>
         return Err("the name is taken");
     }
     let count = unsafe { COUNT };
-    let room = disk::SECTOR_SIZE as usize * DIRECTORY_SECTORS as usize;
+    let room = disk::SECTOR_SIZE * DIRECTORY_SECTORS as usize;
     if count >= MAX_FILES || 8 + (count + 1) * ENTRY_SIZE > room {
         return Err("the directory is full");
     }
