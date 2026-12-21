@@ -21,7 +21,7 @@ BOOT_LINES = [
     "IDT: loaded, 48 vectors (32 exceptions, 16 interrupts)",
     "timer: 100 Hz, keyboard on interrupt",
     "DISK: sector 0 read, signature 55aa at 510",
-    "FS: 22 entries on the disk",
+    "FS: 23 entries on the disk",
     "FS: docs/ is a directory",
     "FS: docs/readme.txt 39 bytes: docs/readme.txt: a file in a directory",
     "FS: hello.txt 18 bytes: hello from ZangOS",
@@ -320,6 +320,23 @@ SESSIONS = [
         "absent": [
             "unknown number",
             "can't",
+        ],
+    },
+    {
+        # A program that asks what its standard input is: a terminal is a
+        # character device, and a program that cannot ask treats its input as
+        # something it cannot use.
+        "name": "fstat-tty",
+        "wait": ["TICKS: 200"],
+        "keys": [("v", "ELF: loaded /tty")],
+        "expect": [
+            "tty: the standard input has mode 8592",
+            "tty: the standard input is a character device",
+            "SYSCALL: exit(0) from ring 3",
+        ],
+        "absent": [
+            "failed",
+            "not a character device",
         ],
     },
     {
