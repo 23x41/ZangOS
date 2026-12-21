@@ -420,6 +420,9 @@ fn save_directory() -> Result<(), &'static str> {
         let at = sector_index as usize * disk::SECTOR_SIZE;
         superblock[at..at + disk::SECTOR_SIZE].copy_from_slice(&sector);
     }
+    // The count comes first: a directory that gains an entry and does not say
+    // how many it has loses that entry when the machine starts again.
+    superblock[4..8].copy_from_slice(&(unsafe { COUNT } as u32).to_le_bytes());
     for index in 0..unsafe { COUNT } {
         let Some(file) = get(index) else { continue };
         let base = 8 + index * ENTRY_SIZE;
