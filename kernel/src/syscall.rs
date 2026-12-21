@@ -57,6 +57,7 @@ pub const SYS_EXIT: u64 = 60;
 pub const SYS_WAIT4: u64 = 61;
 
 const ENOENT: i64 = -2;
+const EACCES: i64 = -13;
 const EBADF: i64 = -9;
 const ENOMEM: i64 = -12;
 const EAGAIN: i64 = -11;
@@ -141,8 +142,8 @@ pub fn dispatch(number: u64, context: &mut crate::process::Context) -> u64 {
     match number {
         SYS_WRITE => write(context, first, second as *const u8, third as usize) as u64,
         SYS_READ => read(context, first, second as *mut u8, third as usize) as u64,
-        SYS_OPEN => open(first as *const u8) as u64,
-        SYS_OPENAT => open(second as *const u8) as u64,
+        SYS_OPEN => open(first as *const u8, second) as u64,
+        SYS_OPENAT => open(second as *const u8, third) as u64,
         SYS_SENDFILE => sendfile(context, first, second, fourth as usize) as u64,
         SYS_WRITEV => writev(context, first, second as *const u8, third as usize) as u64,
         SYS_FCNTL => fcntl(first, second, third) as u64,
@@ -505,8 +506,14 @@ fn write(context: &mut crate::process::Context, fd: u64, buffer: *const u8, coun
     if pipe_of(fd).is_some() {
         return pipe_write(context, fd, buffer, count);
     }
-    if fd != 1 && fd != 2 && !is_terminal(fd) {
+    // A program that has put a file on descriptor 1 writes into that file: the
+    // terminal is only what those descriptors mean when nothing is open on
+    // them. This is what makes a redirection work at all.
+    if !is_terminal(fd) && is_open(fd) {
         return write_file(fd, buffer, count);
+    }
+    if fd != 1 && fd != 2 && !is_terminal(fd) {
+        return EBADF;
     }
     for index in 0..count {
         let byte = unsafe { core::ptr::read_volatile(buffer.add(index)) };
@@ -660,6 +667,15 @@ fn chdir(path: *const u8) -> i64 {
     0
 }
 
+/// Splits a path into the directory part and the name in it.
+fn split_path(name: &str) -> (&str, &str) {
+    match name.rfind('/') {
+        Some(0) => ("/", &name[1..]),
+        Some(at) => (&name[..at], &name[at + 1..]),
+        None => (".", name),
+    }
+}
+
 /// Resolves a path from where the program is working, unless it starts at the
 /// top.
 fn resolve_path(name: &str) -> Option<usize> {
@@ -808,7 +824,10 @@ fn sendfile(context: &mut crate::process::Context, out_fd: u64, in_fd: u64, coun
     total as i64
 }
 
-fn open(path: *const u8) -> i64 {
+const O_CREAT: u64 = 0o100;
+const O_TRUNC: u64 = 0o1000;
+
+fn open(path: *const u8, flags: u64) -> i64 {
     let name = c_string(path).0;
     let name = core::str::from_utf8(name).unwrap_or("");
     // The path is resolved as the program wrote it: a leading slash means the
@@ -819,10 +838,35 @@ fn open(path: *const u8) -> i64 {
     let index = if is_terminal_name(plain) {
         CONSOLE_FILE
     } else {
-        let Some(index) = resolve_path(name) else {
-            return ENOENT;
-        };
-        index
+        match resolve_path(name) {
+            Some(index) => {
+                // Opening a file to write it again starts it empty.
+                if flags & O_TRUNC != 0 && fs::truncate(index).is_err() {
+                    return EINVAL;
+                }
+                index
+            }
+            None => {
+                // A program that asked for the file to be created gets one, in
+                // the directory the name points into.
+                if flags & O_CREAT == 0 {
+                    return ENOENT;
+                }
+                let (where_, leaf) = split_path(name);
+                let Some(parent) = resolve_path(where_) else {
+                    return ENOENT;
+                };
+                let parent = if parent == fs::ROOT_INDEX {
+                    crate::fs::ROOT_ID
+                } else {
+                    parent as u32
+                };
+                match fs::create(leaf, parent, 0) {
+                    Ok(index) => index,
+                    Err(_) => return EACCES,
+                }
+            }
+        }
     };
     // Descriptors 0, 1 and 2 belong to the terminal and are never handed out
     // for a file: a program that opened a file on 0 would take the keyboard
@@ -984,7 +1028,7 @@ fn fstat(fd: u64, buffer: *mut u8) -> i64 {
     // The terminal is a character device, and a program that asks what its
     // input is deserves a real answer: a program that cannot ask about its
     // standard input treats it as something it cannot use.
-    if fd <= 2 || is_terminal(fd) {
+    if (fd <= 2 && !is_open(fd)) || is_terminal(fd) {
         let stat = unsafe { core::slice::from_raw_parts_mut(buffer, 144) };
         for byte in stat.iter_mut() {
             *byte = 0;

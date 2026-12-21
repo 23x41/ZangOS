@@ -387,6 +387,29 @@ SESSIONS = [
         ],
     },
     {
+        # A redirection that creates a file: the shell asks for the file to be
+        # made, writes into it, and a later program reads it back.
+        "name": "redirect",
+        "wait": ["TICKS: 200"],
+        "keys": [("q", "ELF: loaded /busybox")],
+        "type": [
+            "e", "c", "h", "o", "spc", "h", "i", "spc",
+            "shift-dot", "spc", "slash", "o", "u", "t", "dot",
+            "t", "x", "t", "ret",
+            "c", "a", "t", "spc", "slash", "o", "u", "t", "dot", "t", "x", "t", "ret",
+            "l", "s", "spc", "slash", "ret",
+        ],
+        "expect": [
+            "hi",
+            "out.txt",
+        ],
+        "absent": [
+            "unknown number",
+            "can't create",
+            "No such file",
+        ],
+    },
+    {
         "name": "fault",
         "keys": [("f", "KEY: f")],
         "expect": ["FAULT: breakpoint (vector 3"],

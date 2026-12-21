@@ -229,6 +229,71 @@ pub fn path(index: usize) -> &'static str {
     core::str::from_utf8(&buffer[..written]).unwrap_or("?")
 }
 
+/// Where a new file's data can go: the first sector past every file there is.
+fn next_free() -> u32 {
+    let mut end = SUPERBLOCK_LBA + DIRECTORY_SECTORS;
+    for index in 0..unsafe { COUNT } {
+        let Some(file) = get(index) else { continue };
+        if file.is_dir() {
+            continue;
+        }
+        let sector = disk::SECTOR_SIZE as u32;
+        let sectors = file.size.max(sector).div_ceil(sector);
+        end = end.max(file.lba + sectors);
+    }
+    end
+}
+
+/// Creates an entry in a directory, with one sector of space for its contents.
+/// The directory is written to the disk, so the file is there after a reboot.
+pub fn create(name: &str, parent: u32, kind: u32) -> Result<usize, &'static str> {
+    if name.is_empty() || name.len() >= NAME_SIZE {
+        return Err("the name does not fit");
+    }
+    if find_in(name, parent).is_some() {
+        return Err("the name is taken");
+    }
+    let count = unsafe { COUNT };
+    let room = disk::SECTOR_SIZE * DIRECTORY_SECTORS as usize;
+    if count >= MAX_FILES || 8 + (count + 1) * ENTRY_SIZE > room {
+        return Err("the directory is full");
+    }
+    let mut file = File::EMPTY;
+    let bytes = name.as_bytes();
+    file.name[..bytes.len()].copy_from_slice(bytes);
+    file.name_len = bytes.len();
+    file.lba = if kind == KIND_DIRECTORY {
+        0
+    } else {
+        next_free()
+    };
+    file.size = 0;
+    file.parent = parent;
+    file.kind = kind;
+    unsafe {
+        let files = core::ptr::addr_of_mut!(FILES) as *mut File;
+        files.add(count).write(file);
+        COUNT = count + 1;
+    }
+    save_directory()?;
+    Ok(count)
+}
+
+/// Empties a file, for a program that opens it to write it again.
+pub fn truncate(index: usize) -> Result<(), &'static str> {
+    let Some(file) = get(index) else {
+        return Err("no such file");
+    };
+    if file.is_dir() {
+        return Err("that is a directory");
+    }
+    unsafe {
+        let files = core::ptr::addr_of_mut!(FILES) as *mut File;
+        (*files.add(index)).size = 0;
+    }
+    save_directory()
+}
+
 /// Writes the path of an entry, from the top, and returns how long it is.
 pub fn path_of(index: usize, buffer: &mut [u8]) -> Option<usize> {
     let mut names: [&str; 8] = [""; 8];
