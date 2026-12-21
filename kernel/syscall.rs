@@ -184,7 +184,12 @@ pub fn dispatch(number: u64, context: &mut crate::arch::Context) -> u64 {
         SYS_IOCTL => ioctl(first, second, third as *mut u8) as u64,
         SYS_GETUID | SYS_GETGID | SYS_GETEUID | SYS_GETEGID => 0,
         SYS_GETTID | SYS_SET_TID_ADDRESS => crate::kernel::process::current(),
-        SYS_ARCH_PRCTL => arch_prctl(first, second),
+        // arch_prctl is x86_64's own call; what it does to the machine is the
+        // arch layer's, and a code it does not know is EINVAL.
+        SYS_ARCH_PRCTL => match crate::arch::arch_prctl(first, second) {
+            Ok(value) => value,
+            Err(()) => EINVAL as u64,
+        },
         SYS_RT_SIGACTION => sigaction(first, second as *const u8) as u64,
         SYS_RT_SIGPROCMASK | SYS_SET_ROBUST_LIST => 0,
         SYS_RT_SIGRETURN => return_to_interrupted(context),
@@ -802,19 +807,6 @@ fn gettimeofday(out: *mut u8) -> u64 {
     0
 }
 
-/// The thread pointer a static C library sets before it runs. Linux's codes:
-/// 0x1001 reads the FS base, 0x1002 sets it.
-fn arch_prctl(code: u64, address: u64) -> u64 {
-    match code {
-        0x1002 => {
-            crate::kernel::process::set_fs_base(address);
-            0
-        }
-        0x1001 => crate::arch::usermode::fs_base(),
-        _ => EINVAL as u64,
-    }
-}
-
 /// Fills a buffer with the entries of an open directory, in the shape Linux
 /// uses: inode, offset, record length, type, then the name and its terminator.
 fn getdents64(fd: u64, buffer: *mut u8, count: usize) -> i64 {
@@ -1007,12 +999,12 @@ fn sigaction(signal: u64, action: *const u8) -> i64 {
 }
 
 /// Returns from a signal handler to where the program was when it was called.
+/// Which frame that is, is the process's; putting it back is the machine's.
 fn return_to_interrupted(context: &mut crate::arch::Context) -> u64 {
     let Some(interrupted) = crate::kernel::process::interrupted() else {
         return EINVAL as u64;
     };
-    *context = interrupted;
-    unsafe { crate::arch::usermode::resume_user(context) }
+    crate::arch::return_through(context, &interrupted)
 }
 
 fn read(context: &mut crate::arch::Context, fd: u64, buffer: *mut u8, count: usize) -> i64 {
@@ -1414,7 +1406,7 @@ fn uname(buffer: *mut u8) -> u64 {
         ("zangos", 1),
         ("0.1.0", 2),
         ("", 3),
-        ("x86_64", 4),
+        (crate::arch::MACHINE, 4),
         ("", 5),
     ];
     for (text, index) in fields {

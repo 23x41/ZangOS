@@ -124,11 +124,30 @@ because a page table is a shape the instruction set defines.
   itself. It is per process, and it must be reloaded whenever the machine
   changes hands, or a program resumes with another program's thread pointer.
 
+### `syscall` - the machine's part of a system call
+
+The dispatch is the kernel's (`kernel/syscall.rs` says which call is answered
+where). What a port supplies here is only what its machine owns:
+
+- `MACHINE: &str`: the machine name `uname` reports (`x86_64` today).
+- `arch_prctl(code, address) -> Result<u64, ()>`: the call that reads and writes
+  the thread pointer. On x86_64 that register is the FS segment base and the
+  codes are 0x1002 to set it and 0x1001 to read it; a machine without the call
+  answers `Err`, which the kernel reports as `EINVAL`.
+- `return_through(&mut Context, &Context) -> !`: return from a signal handler by
+  putting back the register frame the machine saved when the handler was
+  entered.
+
 ## What is still x86_64 in the generic code
 
 The split is honest about the machine, not about the ABI, and these are the
 places a second architecture would have to look at:
 
+- **The parts of a call the machine owns** are in
+  `arch/x86_64/entry/syscall.rs`: the thread-pointer call (`arch_prctl`), the
+  name `uname` reports, and the return from a signal handler through the frame
+  the machine saved. The kernel decides what a call means and what an error is;
+  it names no register and no machine-specific call of its own.
 - **The system-call numbers are the machine's ABI**, and they come from the arch
   layer: `arch/x86_64/include/abi.rs` holds the numbers (`read` is 0, `write` is
   1, `mkdir` is 83) and `arguments(&Context)` says which register each argument

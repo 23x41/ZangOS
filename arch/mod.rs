@@ -19,7 +19,10 @@ pub const POINTER_BYTES: usize = 8;
 
 #[cfg(target_arch = "x86_64")]
 pub use x86_64::{
-    entry::usermode,
+    entry::{
+        syscall::{arch_prctl, return_through, MACHINE},
+        usermode,
+    },
     include::{abi, context::Context},
     kernel::{gdt, interrupts, keyboard, pic, stack, timer},
     lib::port,
