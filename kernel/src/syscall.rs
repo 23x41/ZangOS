@@ -113,7 +113,7 @@ pub fn dispatch(number: u64, context: &mut crate::process::Context) -> u64 {
         SYS_GETTIMEOFDAY => gettimeofday(first as *mut u8),
         SYS_CLOCK_GETTIME => clock_gettime(second as *mut u8),
         SYS_GETDENTS64 => getdents64(first, second as *mut u8, third as usize) as u64,
-        SYS_EXECVE => execve(first as *const u8, c_string(first as *const u8).1),
+        SYS_EXECVE => execve(first as *const u8, c_string(first as *const u8).1, second),
         SYS_WAIT4 => {
             let pid = crate::process::wait(context, first as i64, second);
             if pid == crate::process::NO_CHILD {
@@ -158,7 +158,7 @@ pub fn dispatch(number: u64, context: &mut crate::process::Context) -> u64 {
 
 /// Replaces the running program with the one at `path`, and enters it. This
 /// does not return: the old program is gone.
-fn execve(path: *const u8, length: usize) -> u64 {
+fn execve(path: *const u8, length: usize, argv: u64) -> u64 {
     // The name lives in the program's memory, which the new program overwrites,
     // so it is copied out before the load.
     let mut buffer = [0u8; 64];
@@ -168,10 +168,29 @@ fn execve(path: *const u8, length: usize) -> u64 {
     }
     let name = core::str::from_utf8(&buffer[..length]).unwrap_or("");
     let name = name.strip_prefix('/').unwrap_or(name);
+    // The arguments live in the same memory, so they are copied out first too.
+    let mut arguments = [[0u8; 64]; 8];
+    let mut count = 0;
+    while count < arguments.len() && argv != 0 {
+        let pointer =
+            unsafe { core::ptr::read_unaligned((argv + (count as u64) * 8) as *const u64) };
+        if pointer == 0 {
+            break;
+        }
+        let (bytes, length) = c_string(pointer as *const u8);
+        let take = length.min(63);
+        arguments[count][..take].copy_from_slice(&bytes[..take]);
+        count += 1;
+    }
     let Some(index) = fs::find(name) else {
         crate::print_line(&format_args!("EXEC: no program called {}", name));
         return ENOENT as u64;
     };
+    let mut list: [&str; 8] = [""; 8];
+    for (slot, argument) in arguments.iter().take(count).enumerate() {
+        list[slot] = core::str::from_utf8(argument).unwrap_or("");
+    }
+    let args: &[&str] = &list[..count.max(1)];
     match crate::elf::load(index, &crate::process::space()) {
         Ok(loaded) => {
             reset();
@@ -188,7 +207,7 @@ fn execve(path: *const u8, length: usize) -> u64 {
                     phnum: loaded.phnum,
                     name,
                 },
-                &[],
+                args,
             );
             crate::usermode::enter_at(loaded.entry, stack)
         }

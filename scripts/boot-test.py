@@ -188,6 +188,19 @@ SESSIONS = [
         ],
     },
     {
+        "name": "shell",
+        "wait": ["TICKS: 200"],
+        "keys": [("n", "ELF: loaded /busybox")],
+        "expect": [
+            "readme.txt",
+        ],
+        "absent": [
+            "unknown number",
+            "not found",
+            "can't",
+        ],
+    },
+    {
         "name": "fault",
         "keys": [("f", "KEY: f")],
         "expect": ["FAULT: breakpoint (vector 3"],
