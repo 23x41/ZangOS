@@ -36,6 +36,8 @@ pub const SYS_NEWFSTATAT: u64 = 262;
 pub const SYS_CLOCK_GETTIME: u64 = 228;
 pub const SYS_OPENAT: u64 = 257;
 pub const SYS_SENDFILE: u64 = 40;
+pub const SYS_WRITEV: u64 = 20;
+pub const SYS_FCNTL: u64 = 72;
 pub const SYS_GETDENTS64: u64 = 217;
 pub const SYS_FORK: u64 = 57;
 pub const SYS_EXECVE: u64 = 59;
@@ -85,6 +87,8 @@ pub fn dispatch(number: u64, context: &mut crate::process::Context) -> u64 {
         SYS_OPEN => open(first as *const u8) as u64,
         SYS_OPENAT => open(second as *const u8) as u64,
         SYS_SENDFILE => sendfile(first, second, third as usize) as u64,
+        SYS_WRITEV => writev(first, second as *const u8, third as usize) as u64,
+        SYS_FCNTL => 0,
         SYS_CLOSE => close(first) as u64,
         SYS_FSTAT => fstat(first, second as *mut u8) as u64,
         SYS_MMAP => mmap(second as usize) as u64,
@@ -394,6 +398,23 @@ fn c_string(at: *const u8) -> (&'static [u8], usize) {
         length += 1;
     }
     (unsafe { core::slice::from_raw_parts(at, length) }, length)
+}
+
+/// Writes several pieces of memory in one call, which is how an applet
+/// prints a line made of parts.
+fn writev(fd: u64, vectors: *const u8, count: usize) -> i64 {
+    let mut total = 0i64;
+    for index in 0..count.min(8) {
+        let base = unsafe { core::ptr::read_unaligned(vectors.add(index * 16) as *const u64) };
+        let length = unsafe { core::ptr::read_unaligned(vectors.add(index * 16 + 8) as *const u64) }
+            as usize;
+        let wrote = write(fd, base as *const u8, length);
+        if wrote < 0 {
+            return wrote;
+        }
+        total += wrote;
+    }
+    total
 }
 
 /// Copies from one open file to another, which is how `cat` writes what it read.
