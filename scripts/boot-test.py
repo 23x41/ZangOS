@@ -218,10 +218,15 @@ SESSIONS = [
             "l", "s", "spc", "slash", "d", "o", "c", "s", "ret",
             "c", "a", "t", "spc", "slash", "d", "o", "c", "s", "slash",
             "r", "e", "a", "d", "m", "e", "dot", "t", "x", "t", "ret",
+            "e", "c", "h", "o", "spc", "h", "i", "ret",
         ],
+        # Typed slowly, so a race with the editor's own query cannot be what
+        # decides whether the command forms.
+        "type_delay": 1.0,
         "expect": [
             "readme.txt",
             "docs/readme.txt: a file in a directory",
+            "hi",
         ],
         # Two commands in one session, typed at the keyboard, with the shell
         # asking for the terminal and for what is readable before each read.
@@ -321,7 +326,7 @@ def session(image: str, artifacts: str, spec: dict) -> tuple:
                     if not failure:
                         for key in spec.get("type", []):
                             sock.sendall((f"sendkey {key}\n").encode())
-                            time.sleep(0.3)
+                            time.sleep(spec.get("type_delay", 0.3))
                     if not failure:
                         for line in spec["expect"]:
                             if not wait_for(serial_path, line, 15):

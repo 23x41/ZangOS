@@ -72,6 +72,12 @@ pub fn read(buffer: *mut u8, count: usize) -> i64 {
                     );
                 }
             }
+            if take == 0 {
+                crate::print_line(&format_args!(
+                    "CONSOLE: nothing to give (asked {}, had {})",
+                    count, available
+                ));
+            }
             console.taken += take;
             if console.taken == console.length {
                 console.length = 0;
@@ -80,6 +86,10 @@ pub fn read(buffer: *mut u8, count: usize) -> i64 {
             }
             return take as i64;
         }
+        crate::print_line(&format_args!(
+            "CONSOLE: waiting for a key (asked {})",
+            count
+        ));
         // Nothing yet. The keyboard interrupt is the only thing that can change
         // that, and a halted processor with interrupts off would never see it.
         unsafe { asm!("sti", "hlt", "cli", options(nomem, nostack)) };
@@ -97,6 +107,12 @@ pub fn output(byte: u8) {
         (1, b'[') => 2,
         (2, b'6') => 3,
         (3, b'n') => {
+            // The report is the answer to the question the program just asked,
+            // so anything typed before it was asked would be read as part of
+            // the answer: the report goes first, on its own.
+            console.length = 0;
+            console.taken = 0;
+            console.complete = false;
             reply(b"\x1b[1;1R");
             0
         }
