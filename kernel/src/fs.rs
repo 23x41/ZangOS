@@ -420,9 +420,19 @@ fn save_directory() -> Result<(), &'static str> {
         let at = sector_index as usize * disk::SECTOR_SIZE;
         superblock[at..at + disk::SECTOR_SIZE].copy_from_slice(&sector);
     }
+    // The count comes first: a directory that gains an entry and does not say
+    // how many it has loses that entry when the machine starts again.
+    superblock[4..8].copy_from_slice(&(unsafe { COUNT } as u32).to_le_bytes());
     for index in 0..unsafe { COUNT } {
         let Some(file) = get(index) else { continue };
         let base = 8 + index * ENTRY_SIZE;
+        // The whole entry is written, not only the parts that change when a
+        // file grows: an entry that a program created has a name and a place on
+        // the disk that the build never wrote.
+        superblock[base..base + NAME_SIZE].fill(0);
+        let name = file.name();
+        superblock[base..base + name.len()].copy_from_slice(name.as_bytes());
+        superblock[base + NAME_SIZE..base + NAME_SIZE + 4].copy_from_slice(&file.lba.to_le_bytes());
         superblock[base + NAME_SIZE + 4..base + NAME_SIZE + 8]
             .copy_from_slice(&file.size.to_le_bytes());
         superblock[base + NAME_SIZE + 8..base + NAME_SIZE + 12]
