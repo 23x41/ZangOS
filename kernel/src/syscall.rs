@@ -132,7 +132,7 @@ pub fn dispatch(number: u64, context: &mut crate::process::Context) -> u64 {
         SYS_OPENAT => open(second as *const u8) as u64,
         SYS_SENDFILE => sendfile(first, second, fourth as usize) as u64,
         SYS_WRITEV => writev(first, second as *const u8, third as usize) as u64,
-        SYS_FCNTL => fcntl(first, second, third) as u64,
+        SYS_FCNTL => 0,
         SYS_GETPPID => 1,
         // One process group, the one this process is in. A shell that believes
         // it is in the background stops itself before every read, so the answer
@@ -876,44 +876,6 @@ fn lseek(fd: u64, offset: i64, whence: u64) -> u64 {
 }
 
 /// Copies one descriptor onto another.
-/// The file-descriptor calls a shell makes around a command: it asks for a
-/// copy of a descriptor to save it, and later puts it back. Answering zero to
-/// every request handed back descriptor 0 as if it were a copy, so the next
-/// `dup2` restored the wrong thing.
-const F_DUPFD: u64 = 0;
-const F_GETFD: u64 = 1;
-const F_SETFD: u64 = 2;
-const F_GETFL: u64 = 3;
-const F_DUPFD_CLOEXEC: u64 = 1030;
-
-fn fcntl(fd: u64, request: u64, argument: u64) -> i64 {
-    match request {
-        F_DUPFD | F_DUPFD_CLOEXEC => {
-            let slot = fd as usize;
-            if slot >= MAX_FDS {
-                return EBADF;
-            }
-            unsafe {
-                let table = core::ptr::addr_of_mut!(FDS) as *mut OpenFile;
-                if !(*table.add(slot)).open {
-                    return EBADF;
-                }
-                let source = *table.add(slot);
-                for at in (argument as usize).max(3)..MAX_FDS {
-                    if !(*table.add(at)).open {
-                        table.add(at).write(source);
-                        return at as i64;
-                    }
-                }
-            }
-            EBADF
-        }
-        F_GETFD | F_SETFD => 0,
-        F_GETFL => 0, // read-only, which is what a file on this disk is
-        _ => EINVAL,
-    }
-}
-
 fn dup2(from: u64, to: u64) -> u64 {
     let (from, to) = (from as usize, to as usize);
     if from >= MAX_FDS || to >= MAX_FDS {
