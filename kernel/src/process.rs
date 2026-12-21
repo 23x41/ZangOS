@@ -73,6 +73,10 @@ struct Process {
     mmap_top: u64,
     /// The handler a program asked to be called for a signal, and the code the
     /// kernel returns through when it does, indexed by signal number.
+    /// The files this process has open. A descriptor belongs to the program
+    /// that opened it: another program's opens must not appear in it, and a
+    /// program that replaces itself must not take the shell's away.
+    fds: [crate::syscall::OpenFile; crate::syscall::MAX_FDS],
     handlers: [u64; 8],
     restorers: [u64; 8],
     /// Where the program was when the handler was called, so it can go back.
@@ -93,6 +97,7 @@ const EMPTY: Process = Process {
     context: NO_CONTEXT,
     heap_top: crate::syscall::HEAP_START,
     mmap_top: crate::syscall::MMAP_START,
+    fds: [crate::syscall::CLOSED; crate::syscall::MAX_FDS],
     handlers: [0; 8],
     restorers: [0; 8],
     interrupted: NO_CONTEXT,
@@ -136,6 +141,7 @@ pub fn start(space: Space) {
             pid: 1,
             parent: 0,
             space,
+            fds: [crate::syscall::CLOSED; crate::syscall::MAX_FDS],
             heap_top: crate::syscall::HEAP_START,
             mmap_top: crate::syscall::MMAP_START,
             ..EMPTY
@@ -147,6 +153,11 @@ pub fn start(space: Space) {
 
 pub fn current() -> u64 {
     unsafe { (*entry(running())).pid }
+}
+
+/// The running process's open files.
+pub fn fds() -> *mut crate::syscall::OpenFile {
+    unsafe { (*entry(running())).fds.as_mut_ptr() }
 }
 
 /// The handler and the return code a program installed for a signal, if any.
@@ -244,6 +255,9 @@ pub fn fork(context: &Context) -> Result<u64, ()> {
             pid,
             parent: parent.pid,
             space,
+            // A copy of a process has the same descriptors open as the one it
+            // was copied from.
+            fds: parent.fds,
             context: child_context,
             heap_top: parent.heap_top,
             mmap_top: parent.mmap_top,
