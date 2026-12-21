@@ -16,7 +16,12 @@ pub fn next_runnable(from: usize) -> Option<usize> {
     for step in 1..=MAX {
         let index = (from + step) % MAX;
         let process = unsafe { *entry(index) };
-        if process.used && !process.exited && !process.waiting && !process.stopped {
+        if process.used
+            && !process.exited
+            && !process.waiting
+            && !process.stopped
+            && process.sleeping_until == 0
+        {
             return Some(index);
         }
     }
@@ -35,10 +40,17 @@ pub fn resume_at(index: usize) -> ! {
 /// another one. It comes back at the system call it was making, which is how a
 /// program that is waiting for a pipe starts again.
 pub fn block(context: &Context) -> ! {
+    block_on(context, 0)
+}
+
+/// Blocks the running process until something wakes it, recording what it waits
+/// for: a child's pid, or zero for anything. A process that ends the wait finds
+/// it by that number.
+pub fn block_on(context: &Context, waiting_on: u64) -> ! {
     unsafe {
         let me = entry(process::running());
         (*me).waiting = true;
-        (*me).waiting_on = 0;
+        (*me).waiting_on = waiting_on;
         (*me).context = *context;
     }
     loop {
@@ -60,7 +72,11 @@ pub fn wake_waiters() {
     for index in 0..MAX {
         unsafe {
             let process = entry(index);
-            if (*process).used && (*process).waiting && (*process).waiting_on == 0 {
+            if (*process).used
+                && (*process).waiting
+                && (*process).waiting_on == 0
+                && (*process).sleeping_until == 0
+            {
                 (*process).waiting = false;
             }
         }
@@ -83,4 +99,45 @@ pub fn preempt(context: Context) -> Option<(Space, Context)> {
     // The next process's thread pointer goes with it.
     crate::arch::usermode::set_fs_base(process.fs_base);
     Some((process.space, process.context))
+}
+
+/// Puts the running process to sleep until `until`, a tick of the clock, and
+/// gives the machine to whoever else can run. The clock wakes it, and it comes
+/// back with zero as the result of the call it was making.
+pub fn sleep(context: &Context, until: u64) -> ! {
+    unsafe {
+        let me = entry(process::running());
+        (*me).sleeping_until = until;
+        (*me).waiting = true;
+        (*me).waiting_on = 0;
+        (*me).context = *context;
+    }
+    loop {
+        if let Some(index) = next_runnable(process::running()) {
+            unsafe {
+                process::set_running(index);
+                let next = *entry(index);
+                paging::enter(&next.space);
+                resume_at(index)
+            }
+        }
+        crate::arch::interrupts::wait_for_interrupt();
+    }
+}
+
+/// Wakes every process whose sleep is over, with zero as the result of the call
+/// it was making. Called from the clock, where the moment it waited for came.
+pub fn wake_due(now: u64) {
+    for index in 0..MAX {
+        unsafe {
+            let process = entry(index);
+            if (*process).used && (*process).sleeping_until != 0 && now >= (*process).sleeping_until
+            {
+                (*process).sleeping_until = 0;
+                (*process).waiting = false;
+                (*process).waiting_on = 0;
+                (*process).context.rax = 0;
+            }
+        }
+    }
 }
