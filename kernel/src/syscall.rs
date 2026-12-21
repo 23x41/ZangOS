@@ -960,15 +960,13 @@ pub const MMAP_START: u64 = 0xA0_0000;
 const MMAP_END: u64 = 0xC0_0000;
 
 fn mmap(length: usize) -> i64 {
-    unsafe {
-        let rounded = (length as u64).div_ceil(4096) * 4096;
-        let start = crate::process::mmap_top();
-        if start + rounded > MMAP_END {
-            return ENOMEM;
-        }
-        crate::process::set_mmap_top(start + rounded);
-        start as i64
+    let rounded = (length as u64).div_ceil(4096) * 4096;
+    let start = crate::process::mmap_top();
+    if start + rounded > MMAP_END {
+        return ENOMEM;
     }
+    crate::process::set_mmap_top(start + rounded);
+    start as i64
 }
 
 fn brk(address: u64) -> u64 {
