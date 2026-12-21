@@ -2,7 +2,11 @@
 
 use core::sync::atomic::{AtomicUsize, Ordering};
 
-const QUEUE_SIZE: usize = 32;
+// Every key is two scancodes, the press and the release, and nothing drains
+// the queue while a command runs: a person typing a whole command line at a
+// prompt that is still busy fills a small queue and loses the first key of the
+// next line. 128 holds 64 keys, which is more than a line.
+const QUEUE_SIZE: usize = 128;
 
 static mut QUEUE: [u8; QUEUE_SIZE] = [0; QUEUE_SIZE];
 static HEAD: AtomicUsize = AtomicUsize::new(0);
