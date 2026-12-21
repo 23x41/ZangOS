@@ -219,6 +219,7 @@ SESSIONS = [
             "c", "a", "t", "spc", "slash", "d", "o", "c", "s", "slash",
             "r", "e", "a", "d", "m", "e", "dot", "t", "x", "t", "ret",
             "e", "c", "h", "o", "spc", "h", "i", "ret",
+            "l", "s", "spc", "slash", "ret",
         ],
         # Typed slowly, so a race with the editor's own query cannot be what
         # decides whether the command forms.

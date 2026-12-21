@@ -299,6 +299,11 @@ pub extern "C" fn irq_dispatch(vector: u64, frame: &mut Frame) {
 /// Called from the common stub with the frame it built on the stack.
 /// The first bytes of the instruction that faulted, which is often the only
 /// way to tell what the machine objected to.
+/// A word of a program's memory, for a fault report.
+fn word(at: u64) -> u64 {
+    unsafe { core::ptr::read_volatile(at as *const u64) }
+}
+
 fn fault_bytes(at: u64) -> u64 {
     let mut value = 0u64;
     for index in 0..8u64 {
@@ -329,6 +334,29 @@ pub extern "C" fn fault_dispatch(frame: &Frame) -> ! {
         frame.rsp,
         fault_bytes(frame.rip),
         unsafe { crate::syscall::LAST }
+    ));
+    crate::syscall::dump_fds();
+    crate::syscall::dump_recent();
+    // The registers say which pointer was null: the fault address alone only
+    // says where it was stored.
+    crate::print_line(&format_args!(
+        "REGS: rax 0x{:x} rbx 0x{:x} rcx 0x{:x} rdx 0x{:x} rsi 0x{:x} rdi 0x{:x} rbp 0x{:x}",
+        frame.rax, frame.rbx, frame.rcx, frame.rdx, frame.rsi, frame.rdi, frame.rbp
+    ));
+    crate::print_line(&format_args!(
+        "REGS: r8 0x{:x} r9 0x{:x} r10 0x{:x} r11 0x{:x} r12 0x{:x} r13 0x{:x} r14 0x{:x} r15 0x{:x}",
+        frame.r8, frame.r9, frame.r10, frame.r11, frame.r12, frame.r13, frame.r14, frame.r15
+    ));
+    crate::print_line(&format_args!(
+        "STACK: 0x{:x} 0x{:x} 0x{:x} 0x{:x} 0x{:x} 0x{:x} 0x{:x} 0x{:x}",
+        word(frame.rsp),
+        word(frame.rsp + 8),
+        word(frame.rsp + 16),
+        word(frame.rsp + 24),
+        word(frame.rsp + 32),
+        word(frame.rsp + 40),
+        word(frame.rsp + 48),
+        word(frame.rsp + 56)
     ));
     loop {
         unsafe {
