@@ -214,16 +214,21 @@ SESSIONS = [
         "keys": [("q", "ELF: loaded /busybox")],
         # Typed one key at a time, the way a person would: nothing tells the
         # shell what to run, so the command has to come from the keyboard.
-        "type": ["l", "s", "spc", "slash", "d", "o", "c", "s", "ret"],
+        "type": [
+            "l", "s", "spc", "slash", "d", "o", "c", "s", "ret",
+            "c", "a", "t", "spc", "slash", "d", "o", "c", "s", "slash",
+            "r", "e", "a", "d", "m", "e", "dot", "t", "x", "t", "ret",
+        ],
         "expect": [
             "readme.txt",
+            "docs/readme.txt: a file in a directory",
         ],
-        # The shell's line editor asks for poll, which the kernel does not
-        # answer yet: it says so and falls back to a plain read. That is a gap
-        # to fill, not a failure of this piece.
+        # Two commands in one session, typed at the keyboard, with the shell
+        # asking for the terminal and for what is readable before each read.
         "absent": [
             "not found",
             "can't",
+            "Function not implemented",
         ],
     },
     {
