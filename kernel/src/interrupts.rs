@@ -330,6 +330,7 @@ pub extern "C" fn fault_dispatch(frame: &Frame) -> ! {
         fault_bytes(frame.rip),
         unsafe { crate::syscall::LAST }
     ));
+    crate::syscall::dump_fds();
     loop {
         unsafe {
             core::arch::asm!("cli", "hlt", options(nomem, nostack));

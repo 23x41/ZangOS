@@ -251,6 +251,20 @@ fn execve(path: *const u8, length: usize, argv: u64) -> u64 {
     }
 }
 
+/// What the descriptor table holds, for a fault that has to be explained.
+pub fn dump_fds() {
+    let table = unsafe { core::ptr::addr_of!(FDS) as *const OpenFile };
+    for slot in 0..MAX_FDS {
+        let entry = unsafe { *table.add(slot) };
+        if entry.open {
+            crate::print_line(&format_args!(
+                "FD: {} is file {} at {}",
+                slot, entry.file, entry.offset
+            ));
+        }
+    }
+}
+
 /// A new program starts with no open files and an empty heap.
 fn reset() {
     unsafe {
