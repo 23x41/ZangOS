@@ -210,6 +210,11 @@ pub fn stop(context: &Context, status: i64) -> ! {
     block(context)
 }
 
+/// The thread pointer of the running process.
+pub fn fs_base() -> u64 {
+    unsafe { (*entry(running())).fs_base }
+}
+
 /// The directory the running process is working in.
 pub fn cwd() -> u32 {
     unsafe { (*entry(running())).cwd }

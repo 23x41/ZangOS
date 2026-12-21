@@ -135,6 +135,10 @@ pub fn dispatch(number: u64, context: &mut crate::process::Context) -> u64 {
         core::ptr::write(core::ptr::addr_of_mut!(LAST), number);
     }
     remember(number);
+    // The thread pointer is a register of the machine, and a program that has
+    // just been given the machine may be carrying another program's. Setting it
+    // from the process that is running now makes that impossible to inherit.
+    crate::usermode::set_fs_base(crate::process::fs_base());
     let first = context.rdi;
     let second = context.rsi;
     let third = context.rdx;
