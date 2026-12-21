@@ -341,6 +341,23 @@ SESSIONS = [
         ],
     },
     {
+        # What the shell cannot do yet: a directory change, a redirection into a
+        # file, and a program that reads a file through a pipe.
+        "name": "probe-shell",
+        "wait": ["TICKS: 200"],
+        "keys": [("q", "ELF: loaded /busybox")],
+        "type": [
+            "c", "d", "spc", "slash", "d", "o", "c", "s", "ret",
+            "p", "w", "d", "ret",
+            "e", "c", "h", "o", "spc", "h", "i", "spc",
+            "shift-period", "shift-period", "spc", "slash", "o", "u", "t", "dot",
+            "t", "x", "t", "ret",
+            "c", "a", "t", "spc", "slash", "o", "u", "t", "dot", "t", "x", "t", "ret",
+        ],
+        "expect": [],
+        "absent": [],
+    },
+    {
         "name": "fault",
         "keys": [("f", "KEY: f")],
         "expect": ["FAULT: breakpoint (vector 3"],
