@@ -144,9 +144,7 @@ pub fn resolve_in(path: &str, start: u32) -> Option<usize> {
             if parent == ROOT {
                 continue;
             }
-            let Some(entry) = get(parent as usize) else {
-                return None;
-            };
+            let entry = get(parent as usize)?;
             parent = entry.parent;
             found = if parent == ROOT {
                 None
