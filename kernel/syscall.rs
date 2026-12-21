@@ -487,9 +487,9 @@ fn write(context: &mut crate::arch::Context, fd: u64, buffer: *const u8, count: 
     }
     for index in 0..count {
         let byte = unsafe { core::ptr::read_volatile(buffer.add(index)) };
-        crate::drivers::serial::write_byte(byte);
-        crate::drivers::vga::write_byte(byte);
-        crate::drivers::console::output(byte);
+        // The console is the terminal: it carries out what the program asks of
+        // it and draws the rest, on the screen and on the serial port.
+        crate::drivers::console::write_byte(byte);
     }
     count as i64
 }
