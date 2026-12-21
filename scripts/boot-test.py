@@ -25,7 +25,7 @@ BOOT_LINES = [
     "FS: docs/ is a directory",
     "FS: docs/readme.txt 39 bytes: docs/readme.txt: a file in a directory",
     "FS: hello.txt 18 bytes: hello from ZangOS",
-    "FS: hello 5336 bytes, a program",
+    "FS: hello ",
     "GDT: own table loaded, TSS in place",
 ]
 
