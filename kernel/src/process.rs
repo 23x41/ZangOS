@@ -164,6 +164,7 @@ pub fn current() -> u64 {
 pub fn stop(context: &Context, status: i64) -> ! {
     let index = running();
     let me = unsafe { *entry(index) };
+    dump();
     unsafe {
         (*entry(index)).stopped = true;
         (*entry(index)).status = status;
@@ -194,6 +195,27 @@ pub fn stop(context: &Context, status: i64) -> ! {
     }
     crate::print_line(&format_args!("STOP: nobody was waiting for {}", me.pid));
     block(context)
+}
+
+/// Prints what every process is doing, for a fault or a stop that has to be
+/// explained rather than guessed at.
+pub fn dump() {
+    for index in 0..MAX {
+        let process = unsafe { *entry(index) };
+        if !process.used {
+            continue;
+        }
+        crate::print_line(&format_args!(
+            "PROC: {} pid {} running {} waiting {} on {} stopped {} exited {}",
+            index,
+            process.pid,
+            index == running(),
+            process.waiting,
+            process.waiting_on,
+            process.stopped,
+            process.exited
+        ));
+    }
 }
 
 /// Continues a stopped process, so it carries on where it was stopped.
