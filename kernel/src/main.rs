@@ -155,6 +155,9 @@ pub extern "C" fn kmain() -> ! {
             if name.is(b'b') {
                 run_program("big");
             }
+            if name.is(b'l') {
+                run_program("ls");
+            }
         }
 
         let ticks = timer::ticks();
