@@ -3,6 +3,22 @@
 Each entry says what was proven and the command that proves it. Anything not listed here does not
 work yet.
 
+## 2026-12-21 — M5a, room for a real program
+
+A program the size of a static busybox can be loaded now.
+
+- The loader's file buffer was 16 KiB. It is 4 MiB, which is well past a static busybox.
+- A process window was 6 MiB at 0x400000 with the program in the first 2 MiB. It is 8 MiB: the
+  program and its stack take 0x400000..0x800000, the heap 0x800000..0xA00000 and the mmap region
+  0xA00000..0xC00000. Frames now start at 12 MiB, above the range a window occupies, so the kernel
+  can still reach a window by its physical address.
+
+Proven by: `./x test` (the `big` session types `b`; `/big` is a 256 KiB binary whose data has to
+arrive intact, and the `syscalls` session still reports the moved heap and mmap addresses).
+
+Not built yet: the loader still copies the whole file into the kernel before placing it, so a
+program bigger than 4 MiB will not load, and a window is still fixed at 8 MiB.
+
 ## 2026-12-21 — M4b, directories
 
 The filesystem has directories, and a path walks through them.

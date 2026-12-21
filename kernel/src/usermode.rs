@@ -13,7 +13,7 @@ const PROGRAM: u64 = 0x40_0000;
 /// because a program is entered as if it had been called: the ABI expects the
 /// return address the call would have pushed, and a compiler that aligns a
 /// local array to 16 bytes faults if the stack is not where it expects.
-const STACK_TOP: u64 = 0x5F_EFF8;
+const STACK_TOP: u64 = 0x7F_EFF8;
 const MESSAGE: &[u8] = b"hello from ring 3\n";
 
 pub const SYS_WRITE: u64 = 1;

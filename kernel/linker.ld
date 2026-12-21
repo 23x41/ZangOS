@@ -31,6 +31,10 @@ SECTIONS
         *(.got .got.plt)
     }
 
+    /* Everything a program can touch lives at 0x400000..0xC00000, so the
+       kernel's own zeroed memory and its stack go above that range: in a
+       process's address space those addresses are still the kernel's. */
+    . = 0x00C00000;
     __bss_start = ALIGN(16);
     .bss (NOLOAD) : {
         *(.bss .bss.*)

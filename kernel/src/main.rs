@@ -152,6 +152,9 @@ pub extern "C" fn kmain() -> ! {
             if name.is(b'd') {
                 run_program("dirs");
             }
+            if name.is(b'b') {
+                run_program("big");
+            }
         }
 
         let ticks = timer::ticks();

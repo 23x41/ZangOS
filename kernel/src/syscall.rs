@@ -58,8 +58,8 @@ const CLOSED: OpenFile = OpenFile {
 static mut FDS: [OpenFile; MAX_FDS] = [CLOSED; MAX_FDS];
 
 /// The program's heap: a bump allocator over one 2 MiB page.
-const HEAP_START: u64 = 0x60_0000;
-const HEAP_END: u64 = 0x80_0000;
+const HEAP_START: u64 = 0x80_0000;
+const HEAP_END: u64 = 0xA0_0000;
 static mut HEAP_TOP: u64 = HEAP_START;
 
 /// Handles one call. The arguments are the program's registers, in the Linux
@@ -375,8 +375,8 @@ fn put(stat: &mut [u8], at: usize, value: u64) {
 }
 
 /// Anonymous memory for the program, from a bump region above the heap.
-const MMAP_START: u64 = 0x80_0000;
-const MMAP_END: u64 = 0xA0_0000;
+const MMAP_START: u64 = 0xA0_0000;
+const MMAP_END: u64 = 0xC0_0000;
 static mut MMAP_TOP: u64 = MMAP_START;
 
 fn mmap(length: usize) -> i64 {
