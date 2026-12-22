@@ -25,7 +25,7 @@ Three ideas explain most of the decisions in the code:
 
 Dynamic linking, networking, graphics, file permissions, UEFI boot, more than one CPU, and any architecture other than x86-64. Part IV describes how each could be built.
 
-> **How to read this manual.** Parts I to III describe code that exists, read at commit `490971e` on 2026-12-21. Part IV is design: chapters there are marked PLANNED, and nothing in them is in the repository yet. The project moves quickly, so when this manual and the code disagree, trust the code.
+> **How to read this manual.** Parts I to III describe code that exists, read at commit `d43bf4f` on 2026-12-22. Part IV is design: chapters there are marked PLANNED, and nothing in them is in the repository yet. The project moves quickly, so when this manual and the code disagree, trust the code.
 
 # Quick start
 
@@ -88,11 +88,11 @@ Folders carry the names Linux uses, so knowledge of one tree helps in the other.
 | `arch/x86_64/include/` | system call numbers and the saved register `Context` |
 | `arch/x86_64/kernel/` | GDT, interrupts, interrupt controller, timer, keyboard, initial stack |
 | `arch/x86_64/mm/paging.rs` | address spaces and the frame allocator |
-| `kernel/syscall.rs` | every system call; the largest file, about 1,400 lines |
+| `kernel/syscall.rs` | every system call; the largest file, about 1,700 lines |
 | `kernel/process.rs` | the process table, `fork`, `wait`, `exit` |
 | `kernel/sched/core.rs` | who runs next, blocking, sleeping, waking |
 | `kernel/time/` | `nanosleep` and the clock |
-| `fs/mod.rs`, `fs/elf.rs` | the filesystem and the program loader |
+| `fs/mod.rs`, `fs/binfmt_elf.rs` | the filesystem and the program loader |
 | `drivers/` | ATA disk, serial port, text screen, terminal |
 | `user/` | our own test programs, built as Linux binaries |
 | `scripts/` | image builder, boot test, busybox download, tree check |
@@ -105,13 +105,13 @@ Read in this order: `init/mod.rs`, then `dispatch` in `kernel/syscall.rs`, then 
 
 # Project rules
 
-`AGENTS.md` is the contract. The parts that affect you every day:
+`AGENTS.md` is the contract, and `CONTRIBUTING.md` is the practical guide to sending a change. The parts that affect you every day:
 
 - **Our own code only.** No vendored code, and nothing pasted from a blog, a textbook or another kernel. Read Linux to learn what an interface does; do not translate its C into Rust.
 - **No GPL dependencies.** The project is MIT licensed, and the kernel has no dependencies at all today. A new one needs a reason in the commit message.
-- **Every claim is proved by `./x test`.**
+- **Every claim is proved by `./x test`.** A change in behaviour comes with a check that fails without it, and the pull request shows the failing run.
 - **Changes reach `main` through a branch and a pull request** with a green `verify` check.
 - **One piece of work per commit.** The message says what changed and why. For a bug, it says what was wrong. No tool names and no co-author lines.
 - **Honest status.** `README.md` says what works, `PROGRESS.md` says what each milestone proved, `ROADMAP.md` says what is next.
 
-> **If you work from a fork:** section 7 says commits are authored by the repository owner's account. Ask upstream how they want outside contributions before you open a pull request there.
+> **Before you start:** `CONTRIBUTING.md` lists what is open to work on and what is not, because someone is already changing it. For anything else, open an issue first. You commit as yourself, from your own account.

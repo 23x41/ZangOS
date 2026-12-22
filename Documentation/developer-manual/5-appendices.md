@@ -9,20 +9,22 @@ The dispatcher answers these. "Partial" means it returns something useful but ig
 | Files | `read` `write` `open` `close` `lseek` `writev` `sendfile` | work; `open` honours only `O_CREAT` and `O_TRUNC` |
 | | `openat` `newfstatat` `mkdirat` `unlinkat` `renameat` `renameat2` | partial: the directory descriptor is ignored |
 | | `stat` `lstat` `fstat` | partial: no owner and no real mode |
+| | `access` `faccessat` `faccessat2` | partial: says whether the file is there; there are no permissions to check |
 | Directories | `getdents64` `mkdir` `rmdir` `unlink` `rename` `symlink` `readlink` `getcwd` `chdir` | work |
 | Descriptors | `pipe` `pipe2` `dup2` `fcntl` `poll` `ioctl` | partial: `pipe2` ignores flags, `ioctl` is terminal only |
 | Memory | `brk` | works within 2 MiB |
-| | `mmap` | partial: only the length is used |
+| | `mmap` | partial: private anonymous memory only, at an address the kernel picks; anything else returns `ENOSYS` |
 | | `munmap` | returns success and does nothing |
 | Processes | `fork` `execve` `wait4` `exit` `getpid` | work, within the limits described |
 | | `exit_group` `gettid` `set_tid_address` | a process has one thread, so these match `exit` and `getpid` |
-| | `getppid` | always 1 |
+| | `getppid` | works; 0 for the first process |
 | Groups | `setpgid` `getpgrp` `getpgid` `getsid` | partial: one group per process |
 | Signals | `rt_sigaction` `rt_sigreturn` | work for signals 1 to 7 |
 | | `kill` | `SIGCONT` only |
-| | `rt_sigprocmask` | returns success and does nothing |
+| | `rt_sigprocmask` | partial: the mask is kept but not applied |
 | Time | `nanosleep` `clock_gettime` `gettimeofday` | 10 ms steps, counted from boot |
-| Identity | `getuid` `getgid` `geteuid` `getegid` | always 0 |
+| Identity | `getuid` `getgid` `geteuid` `getegid` | always 1000 |
+| | `setuid` `setgid` `seteuid` `setegid` | succeed for 1000, `EPERM` for anything else |
 | Machine | `uname` `arch_prctl` `set_robust_list` | `arch_prctl` handles the FS base only |
 
 # Boot menu keys
@@ -54,10 +56,11 @@ The dispatcher answers these. "Partial" means it returns something useful but ig
 | Program window | 8 MiB at `0x400000` | `WINDOW`, `paging.rs` |
 | Heap, `mmap` | 2 MiB each | `kernel/syscall.rs` |
 | Process memory | 24 MiB to 120 MiB | `FRAME_START`, `FRAME_END` |
-| Kernel stack | 64 KiB, shared | `kernel/linker.ld` |
+| Kernel stack for system calls | 64 KiB, shared | `kernel/linker.ld` |
+| Kernel stack for interrupts | 16 KiB for each process | `KERNEL_STACK_BYTES`, `kernel/process.rs` |
 | Files and directories | 48 | `MAX_FILES`, `fs/mod.rs` |
 | File name | 15 characters | `NAME_SIZE` |
-| Largest program file | 4 MiB | `MAX_CONTENTS` |
+| Program header table | 2,048 bytes | `load`, `fs/binfmt_elf.rs` |
 | Arguments | 8, of up to 63 bytes | `execve`, `stack.rs` |
 | Input line | 256 bytes | `LINE_MAX`, `console.rs` |
 | Timer | 100 Hz | `timer.rs` |

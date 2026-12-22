@@ -33,7 +33,7 @@ for i,(t,s) in enumerate(xs):
     b+=B(4+i*132,10,108,46,t,s)
     if i<4:b+=A(112+i*132,33,136+i*132,33)
 D["BOOT"]=fig(640,66,b,"From power-on to Rust.")
-rows=[("0x00007C00","Kernel image: boot sector, code, constants","102,400 bytes after the boot sector, at most"),("0x000B8000","Text screen","80 x 25 cells"),("0x00400000","Program window (in a process)","8 MiB, private to each process"),("0x00C00000","Kernel zeroed data","two 4 MiB file buffers, tables, pipes"),("0x0140E000","Kernel stack","64 KiB, ends at 0x0141E000"),("0x01800000","Process memory","96 MiB: windows and page tables"),("0x07800000","Not used by the allocator","8 MiB, to the end of 128 MiB")]
+rows=[("0x00007C00","Kernel image: boot sector, code, constants","102,400 bytes at most, boot sector included"),("0x000B8000","Text screen","80 x 25 cells"),("0x00400000","Program window (in a process)","8 MiB, private to each process"),("0x00C00000","Kernel zeroed data","two 4 MiB file buffers, tables, pipes, process stacks"),("0x0141E000","Kernel stack","64 KiB, ends at 0x0142E000"),("0x01800000","Process memory","96 MiB: windows and page tables"),("0x07800000","Not used by the allocator","8 MiB, to the end of 128 MiB")]
 b=""
 for i,(a,t,s) in enumerate(rows): b+=T(118,24+i*44,a,11,"end",True)+B(130,6+i*44,470,40,t,s,dash=i==6)
 D["MEM"]=fig(640,316,b,"Memory as the kernel uses it, low addresses first. Not to scale.")
@@ -98,6 +98,6 @@ table.keep{break-inside:avoid}figure{margin:3mm 0 5mm;break-inside:avoid}figcapt
 .planned{border:1pt dashed #fff;border-radius:2mm;padding:2mm 4mm;margin-bottom:5mm}.planned b{margin-right:3mm;letter-spacing:.5pt}
 .toc h1{bookmark-level:1}.toc ul{list-style:none;padding:0;margin:0}.toc li{margin:0;padding:.2mm 0;line-height:1.42}.toc li.part{font-weight:bold;margin-top:2.4mm;font-size:12pt}.toc li.ch{padding-left:6mm}.toc a::after{content:leader(".") target-counter(attr(href),page)}
 '''
-cover='''<div class="cover"><div class="t">ZangOS</div><div class="s">Developer's Manual</div><div class="d">What the system is, how it works inside, how to change it, and how to take it further: real memory management, dynamic linking, networking and a graphical interface.</div><div class="m">Describes ZangOS 0.1 at commit 490971e, 21 December 2026</div></div>'''
+cover='''<div class="cover"><div class="t">ZangOS</div><div class="s">Developer's Manual</div><div class="d">What the system is, how it works inside, how to change it, and how to take it further: real memory management, dynamic linking, networking and a graphical interface.</div><div class="m">Describes ZangOS 0.1 at commit d43bf4f, 22 December 2026</div></div>'''
 page = f'<!doctype html><html lang="en"><head><meta charset="utf-8"><title>ZangOS Developer\'s Manual</title><style>{css}</style></head><body>{cover}<div class="toc"><h1>Contents</h1><ul>{tochtml}</ul></div>{body}</body></html>'
 HTML(string=page).write_pdf(HERE / "ZangOS-Developer-Manual.pdf")

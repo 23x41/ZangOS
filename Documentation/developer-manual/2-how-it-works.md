@@ -21,7 +21,7 @@ Those letters are your first debugging aid. If the serial log stops at `PB`, the
 
 `kmain` then starts each part in order: serial and screen, interrupt table, interrupt controller, timer, disk, filesystem, GDT and task state segment, and the `syscall` instruction. It prints `ZANGOS-READY`, turns interrupts on, and waits for keys.
 
-> **The 200-sector limit.** The boot sector loads exactly 102,400 bytes. The kernel uses 91,699 of them. Past the limit, `mkimage.py` refuses to build the image. The recipe in "Common tasks" raises it.
+> **The 200-sector limit.** The kernel image may be at most 102,400 bytes. It is 100,312 today, so **about 2 KB is left** and a modest change can use it up. Past the limit, `mkimage.py` refuses to build the image. The recipe in "Common tasks" raises it.
 
 # Memory map
 
@@ -48,7 +48,7 @@ There is no guard between the program's data and its stack. A large program with
 
 `paging::create()` builds an address space: three page-table frames and one 8 MiB window made of four 2 MiB pages. `paging::destroy()` gives them back. Freed runs go on a list, and that list is searched before fresh memory is taken. Physical memory for this runs from 24 MiB to 120 MiB, fixed in the source. The kernel does not ask the BIOS how much memory the machine has.
 
-> **A trap for later.** The kernel's `.bss` and stack end at about `0x141E000`, and process memory starts at `0x1800000`. That leaves under 4 MiB. Nothing checks for overlap, so a large new `static` buffer could end up shared with a program's memory. Check with `nm` after adding one (see "Common tasks").
+> **A trap for later.** The kernel's `.bss` and stack end at about `0x142E000`, and process memory starts at `0x1800000`. That leaves under 4 MiB. Nothing checks for overlap, so a large new `static` buffer could end up shared with a program's memory. Check with `nm` after adding one (see "Common tasks").
 
 # Interrupts and faults
 
@@ -82,14 +82,16 @@ An unknown number prints `SYSCALL: unknown number N` and returns `ENOSYS`. That 
 
 ## Blocking: the restart trick
 
-There is **one kernel stack**, and every system call starts at the top of it. A call that has to wait cannot leave half-finished work on that stack, because the next process would overwrite it. So a pipe read with nothing to read does this:
+Every `syscall` starts at the top of **one shared kernel stack**: `syscall_entry` loads `__stack_top`, whichever process is running. A call that has to wait cannot leave half-finished work on that stack, because the next process would overwrite it. So a pipe read with nothing to read does this:
 
 ```rust
 context.rip -= 2;                    // back to the `syscall` instruction
 crate::kernel::sched::block(context) // never returns here
 ```
 
-The `syscall` instruction is two bytes long. When the process runs again, it makes the same call again from the start. The rule that follows: **a call that may block must not change any state before it blocks**, or the change happens twice.
+The `syscall` instruction is two bytes long. When the process runs again, it makes the same call again from the start. The rule that follows: **a call that may block must not change any state before it blocks**, or the change happens twice. When part of the work is already done, return the short count, as a pipe write does, or keep the progress in the process table, as `sendfile` does with its `pending` block.
+
+Each process also has a 16 KiB kernel stack of its own, in `KERNEL_STACKS`. `resume_at` puts its address in the task state segment, so the CPU uses it when an *interrupt* arrives in user mode. The `syscall` instruction does not look there, so system calls do not use it yet.
 
 ## Interrupts are off
 
@@ -115,7 +117,7 @@ The machine changes hands in three ways:
 
 # Loading and starting a program
 
-`fs/elf.rs` accepts 64-bit `ET_EXEC` files: static programs linked at a fixed address. It copies each `PT_LOAD` segment into the window, zeroes the rest of the segment (`.bss`), and returns the entry point.
+`fs/binfmt_elf.rs` accepts 64-bit `ET_EXEC` files: static programs linked at a fixed address. It reads the headers first, then copies each `PT_LOAD` segment from the disk straight into the window, a sector at a time, zeroes the rest of the segment (`.bss`), and returns the entry point. No buffer is shared between processes. The program header table may be at most 2,048 bytes, which is 36 entries.
 
 `arch/x86_64/kernel/stack.rs` then builds the stack a C library expects to find. From the stack pointer upward:
 
@@ -124,7 +126,7 @@ The machine changes hands in three ways:
 | `argc` | the argument count |
 | `argv` pointers, then a null | up to 8 arguments of up to 63 bytes |
 | `envp` pointers, then a null | always empty |
-| auxiliary vector | `AT_PHDR`, `AT_PHENT`, `AT_PHNUM`, `AT_PAGESZ`, `AT_BASE` (0), `AT_ENTRY`, ids, `AT_RANDOM`, `AT_EXECFN` |
+| auxiliary vector | `AT_PHDR`, `AT_PHENT`, `AT_PHNUM`, `AT_PAGESZ`, `AT_BASE` (0), `AT_ENTRY`, ids (all 0), `AT_RANDOM`, `AT_EXECFN` |
 | strings and 16 "random" bytes | the bytes are a fixed pattern |
 
 Finally `enter_at` clears the registers and uses `iretq` to drop to ring 3 at the entry point.
@@ -143,12 +145,12 @@ ZFS1 is our own format, unrelated to Sun's ZFS. It is a flat table: every file a
 
 The table starts at sector 201 with the magic `ZFS1` and a count, and takes four sectors. File contents follow, each in one continuous run of sectors.
 
-- **Finding a path** walks one component at a time, scanning the table for a name with the right parent. Symlinks are followed up to four times.
+- **Finding a path** walks one component at a time, scanning the table for a name with the right parent. Symlinks are followed up to four times. `lstat` and `unlink` act on a link itself, not on what it names.
 - **Growing a file** checks whether the next sectors are free. If not, the whole file is copied to a gap that fits.
 - **Removing an entry** moves every later entry down by one and fixes the parent numbers. An open descriptor remembers an entry number, so removing a file can leave another program's descriptor pointing at the wrong file.
 - **Every change** writes the table straight to disk. There is no cache and no journal.
 
-Limits: 48 entries, 31 of them used by the standard image. A file read whole, such as a program, can be at most 4 MiB. The image has 64 spare sectors for new data.
+Limits: 48 entries, 32 of them used by the standard image. The image has 64 spare sectors for new data.
 
 # Drivers and the terminal
 
@@ -169,7 +171,7 @@ Signals are partly built. The terminal is their only real source.
 
 - **Ctrl-C** ends the program in front with status 130, unless it installed a handler.
 - **Ctrl-Z** stops it. The shell's `wait4` hears about the stop once, and `fg` continues it.
-- **`rt_sigaction`** stores a handler for signals 1 to 7.
-- **`rt_sigreturn`** puts back the registers saved when the handler was called.
+- **`rt_sigaction`** stores a handler for signals 1 to 7, and returns `EINVAL` for the rest.
+- **`rt_sigreturn`** puts back the registers saved when the handler was called. The system call that was interrupted returns `EINTR`.
 - **`kill`** acts only on `SIGCONT` (18). Any other signal returns success and does nothing.
-- **`rt_sigprocmask`** always succeeds and does nothing.
+- **`rt_sigprocmask`** keeps the set of blocked signals and reports it back, but nothing reads it when a signal is delivered: a blocked Ctrl-C still arrives.

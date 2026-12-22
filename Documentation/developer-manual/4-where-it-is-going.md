@@ -17,7 +17,7 @@ The order matters more than the dates. Memory management is in the middle becaus
 | Graphics | mapping the framebuffer, and sharing pixel buffers between programs |
 | Security | read-only and non-executable pages |
 
-Upstream's `ROADMAP.md` puts networking and graphics under "Later", and its README lists a GUI as a non-goal for now. In a fork you can choose otherwise, but expect those parts to stay in the fork for a while.
+`ROADMAP.md` puts networking and graphics under "Later", and `README.md` lists a GUI as a non-goal for now. The chapters on them show what they would take; they are not a promise that they are next. Open an issue before starting on any of this.
 
 # Room to grow, and a kernel that survives
 
@@ -310,7 +310,7 @@ The boot test already saves a screenshot from every session. Draw a known patter
 
 ## File permissions
 
-Files need a mode, an owner and a group, and processes need user and group ids. Check them on open, exec, create, remove and rename. Upstream has a pull request open for this (#53), so follow that instead of starting again.
+Files need a mode, an owner and a group, and processes need user and group ids. Check them on open, exec, create, remove and rename. Pull request #53 is open for this, so follow that instead of starting again.
 
 ## UEFI boot
 
@@ -320,13 +320,13 @@ Many modern PCs no longer boot from a BIOS disk. UEFI loads a PE file from a FAT
 
 Today's code depends on one CPU with interrupts off in every system call. Nearly every `static mut` relies on that. Before starting a second CPU you need:
 
-1. a kernel stack for each process, replacing the restart trick;
+1. system calls that run on each process's own kernel stack, replacing the restart trick; the stacks exist, but only interrupts use them;
 2. locks around the process table, files, pipes, frames and console;
 3. per-CPU data, reached through `gs`, for the running process;
 4. the local APIC and its timer in place of the 8259 and PIT;
 5. a way to tell other CPUs to drop stale page-table entries.
 
-The first two are useful on one CPU too. Networking and graphics both become simpler with real kernel stacks.
+The first two are useful on one CPU too. Networking and graphics both become simpler once a system call can wait on its own stack.
 
 ## Measured against Linux
 
